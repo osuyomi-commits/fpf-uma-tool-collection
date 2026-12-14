@@ -1,0 +1,81 @@
+# ウマ娘 攻略ツールの使い方まとめ（First Place Flags）
+
+ウマ娘の攻略に使える、公開されているツールの「入手の仕方」と「使い方」をまとめたものです。
+
+- **まず、誰でも読める記事があります。** ツールごとの使い方の記事（[docs/tools/](docs/tools/)）は、生成 AI に頼らなくても自分の手でツールを使えるように書いたものです。サーバーの Discord にも同じ記事を載せます。
+- **その記事を元に、Claude のスキルを作っています。** Claude を使う人は、スキルを通して Claude にツールの使い方を任せたり、ツールどうしの結果をつないでもらったりできます。
+
+- ツール本体・データ・画像は入っていません。各ツールは作者の配布元から取ってきます。
+- 各ツールは非公式のファン向けのもので、利用条件は各ツールに従います（→ [docs/rules.md](docs/rules.md)）。
+- このリポジトリは試作です。使ってみて気づいたことは、サーバーで教えてください。
+
+## 何ができるか
+
+### チャンミ・LoH（対人）
+
+スキルの強さを確かめる → デッキで取るスキルと必要 Pt を出す（uma-checker）→ デッキで取れない強いスキル（因子化要件）を出す（uma-checker）→ 因子の在庫から親を選んで継承率を確かめる（へろへろさんの因子要件まとめシートなど）→ できた個体を評価する。
+→ [docs/flows/champ-loh.md](docs/flows/champ-loh.md)
+
+### 技能試験
+
+技能試験の点数（ステータスとスキルの点にスキルごとのボーナスが付く）が最大になるスキルの取り方を決める（見る用さんのシート）→ そのうちデッキで取れないスキルを因子化要件にする → 親選びは対人と同じ。
+→ [docs/flows/exam.md](docs/flows/exam.md)
+
+### 因子の在庫をサーバーで共有する
+
+自分の因子や、ウマ娘DB・chronogenesis.net・X などで見つけた因子を、同じ形式の CSV にしてサーバーで共有します。借りる親を探すときに使えます。
+→ [docs/share/inventory-format.md](docs/share/inventory-format.md)
+
+## ツールの一覧
+
+| ツール | 用途 | 記事 |
+|---|---|---|
+| U-tools | キャラ・サポカ・スキルを人が見て調べる（Claude は使わない） | [u-tools.md](docs/tools/u-tools.md) |
+| ウマ娘DB | フレンド・因子の検索、継承確率（Claude は開かない。因子のスクショは読む） | [uma-pure-db.md](docs/tools/uma-pure-db.md) |
+| chronogenesis.net | フレンド・因子の検索（Claude は開かない。因子のスクショは読む） | [chronogenesis.md](docs/tools/chronogenesis.md) |
+| ウマ娘設計図 | 継承の設計図（Claude は使わない） | [u-ma-design.md](docs/tools/u-ma-design.md) |
+| しらす丼+α さんのスキルシミュレーター | スキルが稼ぐバ身差（スキルの強さ） | [shirasudon-skill-sim.md](docs/tools/shirasudon-skill-sim.md) |
+| uma-checker（スキルPt計算｜因子要件チェッカー） | デッキで取れるスキルと必要 Pt、因子要件を自分の手で出す（Claude はアクセスしない。コピーして貼ったテキストは読む） | [uma-checker.md](docs/tools/uma-checker.md) |
+| 見る用さんのシート | 技能試験や評価点のために取るスキルを決める、相性値 | [miru-sheets.md](docs/tools/miru-sheets.md) |
+| へろへろさんの因子要件まとめシート | 因子化要件、SP の試算、継承確率 | [herohero-factor-req.md](docs/tools/herohero-factor-req.md) |
+| へろへろさんの因子情報抽出システム | 因子のスクショを文字にする | [herohero-factor-ocr.md](docs/tools/herohero-factor-ocr.md) |
+| しなちくさんのウマ娘スキルツールズ | 取るスキルの構成（補助。Claude は使わない） | [shinachiku-skill-tools.md](docs/tools/shinachiku-skill-tools.md) |
+| umasim のデータ | スキル・キャラ・サポカのデータ（各自が取ってくる） | [umasim-data.md](docs/tools/umasim-data.md) |
+| れがさんのレースシステムのまとめ資料 | レースの仕組みの基礎知識 | [race-system-pdf.md](docs/tools/race-system-pdf.md) |
+| umasim の計算の道具（試作） | スキルの強さを詳しく測る、発動する位置と位置ごとの強さを出す、想定の個体に持たせる緑スキルの案を出す、スタミナが足りないときの遅れを分布のグラフで出す（`engine/umasim` の MCP。別のリポジトリから取ってくる） | [umasim-mcp.md](docs/tools/umasim-mcp.md) |
+| UMACAPTURE（検証中） | 録画から因子を読んで CSV にする | [umacapture.md](docs/tools/umacapture.md) |
+
+- 取るスキルを決める道具は、チャンミ・LoH が uma-checker（段階2・3）、技能試験が見る用さんのシートです。前に使っていた切れ者計算機の記事（[kiremono-calc.md](docs/tools/kiremono-calc.md)）は残してありますが、流れでは使っていません。
+- **Claude が使うのは、GitHub にあるもの（umasim のデータ・コード、UMACAPTURE など）とスプレッドシート、本人のゲーム画面のスクショだけです**（2026-12-11 の決定）。Web サイトの道具は Claude が開かず、その結果も受け取りません（例外は、uma-checker でコピーして貼ったテキストと、ウマ娘DB・chronogenesis.net の因子のスクショ。2026-12-13 から）。サイトは自分の手で使ってください（→ [docs/rules.md](docs/rules.md)）。
+
+## Claude と一緒に使う
+
+1. [SETUP.md](SETUP.md) の手順で、Claude デスクトップアプリを入れてこのフォルダを開く。
+2. `/uma-setup` と入力すると、残りの準備を Claude が案内します。
+3. あとは「チャンミの東京2400で差しの因子を考えたい」のように話しかけてください。
+
+| Claude のスキル | やること |
+|---|---|
+| `/uma-setup` | はじめての準備の案内 |
+| `/uma-data` | スキル・キャラ・サポカのデータの取得と検索 |
+| `/race-knowledge` | レースの仕組みを資料から説明 |
+| `/skill-strength` | スキルの強さ（バ身差）を確かめて記録。測る前に [想定ステータス](docs/assumed-status.md) を決める |
+| `/skill-pt` | デッキで取るスキルと必要 Pt（uma-checker でコピーして貼ったテキストから） |
+| `/factor-req` | 因子化要件（強いのにデッキに無いスキル）と、有用なサポカ |
+| `/factor-inventory` | ゲーム画面や、ウマ娘DB・chronogenesis.net の因子のスクショなどから因子の在庫を作る |
+| `/factor-plan` | 在庫から親を選び、継承率を並べる（へろへろさんのシートの確率の欄） |
+| `/pvp-eval` | 対人の評価カード |
+| `/exam-score` | 技能試験の点数 |
+| `/server-share` | 在庫をサーバーで共有する |
+| `/uma-update` | このフォルダを新しい版にする |
+
+新しい版が出たら、Claude に「更新して」と頼むだけで新しくできます。自分の在庫と記録はそのまま残ります（→ [SETUP.md](SETUP.md) の「新しい版にする」。変わったことは [CHANGELOG.md](CHANGELOG.md)）。
+
+Claude はゲームの数値を記憶で答えないように作ってあります。答えには、どのツールの結果か・どの資料の何ページかが付きます。
+
+umasim の計算の道具は試作です（[umasim-mcp.md](docs/tools/umasim-mcp.md)）。元の umasim（mee1080 さん作）に手を加えて作っています。
+
+## このリポジトリについて
+
+- このリポジトリ全体は AGPL-3.0 です（[LICENSE](LICENSE)）。umasim（mee1080 さん作、AGPL-3.0）のデータとコードを使っています。計算の部品 `engine/umasim` は、元の umasim に手を加えた派生版です（変えた所は `engine/umasim/CHANGES.md`）。紹介している第三者のツール・シート・ゲームの名称と画像の権利は、それぞれの作者・権利者にあり、利用条件は各作者に従います（[docs/rules.md](docs/rules.md)）。
+- 作る人向けの設計は [docs/DESIGN.md](docs/DESIGN.md) にあります。

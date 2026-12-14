@@ -1,0 +1,45 @@
+# 各自の PC にだけ置くもの（リポジトリに入れない）
+
+# umasim から取ってきたデータと、変換したデータ（各自が取ってくる形。同梱するかは検討中）
+data/*
+!data/README.md
+
+# 自分の因子の在庫・サーバーから取ってきた共有の在庫
+inventory/*
+!inventory/README.md
+
+# スクショ・録画・書き出し
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.mp4
+*.mkv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 秘密
+.env
+*.local.json
+*.local.md
+
+# 更新したときの控え（scripts/update.py が作る）
+backup/
+
+# 各自の記録（スキルの強さ・評価カードなど）
+records/*
+!records/README.md
+
+# Discord に載せる記事の下書きとスクショ（スクショは第三者のサイトの画面なのでリポジトリに入れない）
+drafts/
+
+# 元の umasim から派生させた計算部品。別のリポジトリ（fpf-umasim）に置き、使う人が engine/umasim に取ってくる
+engine/
+# その道具を Claude につなぐ設定（PC ごとに違うので、各自が作る。docs/tools/umasim-mcp.md の6章）
+.mcp.json
+
+# プログラムが落ちたときの記録
+*.stackdump
