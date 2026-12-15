@@ -13,7 +13,7 @@
 
 ### チャンミ・LoH（対人）
 
-スキルの強さを確かめる → デッキで取るスキルと必要 Pt を出す（uma-checker）→ デッキで取れない強いスキル（因子化要件）を出す（uma-checker）→ 因子の在庫から親を選んで継承率を確かめる（へろへろさんの因子要件まとめシートなど）→ できた個体を評価する。
+育てるキャラごとにスキルの強さを確かめる → デッキで取るスキルと必要 Pt を出す（uma-checker）→ 取るスキルを持たせて必要スタミナを比べる → デッキで取れない強いスキル（因子化要件）を出す（uma-checker）→ 因子の在庫から親を選んで継承率を確かめる（へろへろさんの因子要件まとめシートなど）→ できた個体を評価する。
 → [docs/flows/champ-loh.md](docs/flows/champ-loh.md)
 
 ### 技能試験
@@ -42,7 +42,7 @@
 | しなちくさんのウマ娘スキルツールズ | 取るスキルの構成（補助。Claude は使わない） | [shinachiku-skill-tools.md](docs/tools/shinachiku-skill-tools.md) |
 | umasim のデータ | スキル・キャラ・サポカのデータ（各自が取ってくる） | [umasim-data.md](docs/tools/umasim-data.md) |
 | れがさんのレースシステムのまとめ資料 | レースの仕組みの基礎知識 | [race-system-pdf.md](docs/tools/race-system-pdf.md) |
-| umasim の計算の道具（試作） | スキルの強さを詳しく測る、発動する位置と位置ごとの強さを出す、想定の個体に持たせる緑スキルの案を出す、スタミナが足りないときの遅れを分布のグラフで出す（`engine/umasim` の MCP。別のリポジトリから取ってくる） | [umasim-mcp.md](docs/tools/umasim-mcp.md) |
+| umasim の計算の道具（試作） | 発動しうる全スキルの強さを測る、発動する位置と位置ごとの強さを出す、想定の個体に持たせる緑スキルの案を出す、スタミナが足りないときの遅れを分布のグラフで出す（`engine/umasim` の MCP。別のリポジトリから取ってくる） | [umasim-mcp.md](docs/tools/umasim-mcp.md) |
 | UMACAPTURE（検証中） | 録画から因子を読んで CSV にする | [umacapture.md](docs/tools/umacapture.md) |
 
 - 取るスキルを決める道具は、チャンミ・LoH が uma-checker（段階2・3）、技能試験が見る用さんのシートです。前に使っていた切れ者計算機の記事（[kiremono-calc.md](docs/tools/kiremono-calc.md)）は残してありますが、流れでは使っていません。
@@ -59,8 +59,9 @@
 | `/uma-setup` | はじめての準備の案内 |
 | `/uma-data` | スキル・キャラ・サポカのデータの取得と検索 |
 | `/race-knowledge` | レースの仕組みを資料から説明 |
-| `/skill-strength` | スキルの強さ（バ身差）を確かめて記録。測る前に [想定ステータス](docs/assumed-status.md) を決める |
+| `/skill-strength` | 育てるキャラごとに、スキルの強さを確かめて記録。測る前に [想定ステータス](docs/assumed-status.md) を決める |
 | `/skill-pt` | デッキで取るスキルと必要 Pt（uma-checker でコピーして貼ったテキストから） |
+| `/stamina-check` | 取るスキルを持たせて、スタミナが必ず足りる場合より何秒遅れるかを比べる |
 | `/factor-req` | 因子化要件（強いのにデッキに無いスキル）と、有用なサポカ |
 | `/factor-inventory` | ゲーム画面や、ウマ娘DB・chronogenesis.net の因子のスクショなどから因子の在庫を作る |
 | `/factor-plan` | 在庫から親を選び、継承率を並べる（へろへろさんのシートの確率の欄） |
