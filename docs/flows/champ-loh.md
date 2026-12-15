@@ -48,6 +48,7 @@ Claude と（`factor-req`）:
 
 ## 補足
 
+- 記録は、レギュレーションごとに `records/<レギュレーション>/` に集まります。分かったことのまとめは、その中の `考察.md` です（→ [records/README.md](../../records/README.md)）。
 - 必要スタミナは、umasim の道具 `check_stamina` で、スタミナの値を並べて比べます（[umasim の MCP の道具](../tools/umasim-mcp.md)の5章）。いくつなら「足りる」とするかは、利用者がそれぞれ判断します。
 - 必要 SP と因子要件を umasim だけで全部出すことは、見送りました（2026-12-11）。キャラやサポカのイベントで拾えるスキル、シナリオで取れるスキルが、umasim のデータに無いためです。
 - umasim の計算は、Claude から MCP の道具として呼べます（`measure_skill_strength`・`skill_activation_positions`・`check_stamina`・`list_green_speed_skills`・`simulate_uma_race` など。[umasim の MCP の道具](../tools/umasim-mcp.md)）。発動位置が固定・安定しているスキルはしらす丼+α さんのシート、加速スキルなど発動位置で効果量が大きく変わるスキルは umasim の道具で測ります。どちらも先に[想定ステータス](../assumed-status.md)を決めます。

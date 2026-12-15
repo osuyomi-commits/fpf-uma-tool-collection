@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<!--
+  This file is part of a derivative of umasim (https://github.com/mee1080/umasim).
+  Added by osuyomi-commits on 2026-12-15 (not part of the original umasim).
+  Licensed under the GNU Affero General Public License v3.0 or later.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スタミナが足りるときと、足りないときのタイム</title>
+<style>
+:root { color-scheme: light; --page: #f7f7f5; --surface: #ffffff; --ink: #191919; --ink2: #666666; --line: #e4e4e2; --enough: #257de0; --usual: #f47230; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --page: #111111; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #333333; --enough: #338ced; --usual: #e76624; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.7 system-ui, "Yu Gothic UI", "Hiragino Sans", sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 24px; line-height: 1.4; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 0; }
+p { margin: 0; }
+.sub { color: var(--ink2); font-size: 14px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 20px 0 16px; }
+.filters label { font-size: 14px; color: var(--ink2); display: flex; align-items: center; gap: 8px; }
+select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.tile .v { font-size: 26px; font-weight: 600; line-height: 1.3; }
+.tile .l, .tile .d { font-size: 13px; color: var(--ink2); }
+.card { margin-bottom: 16px; position: relative; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px; margin: 6px 0; }
+.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--ink2); font-size: 13px; }
+svg text.val { fill: var(--ink); }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 13px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.15); white-space: nowrap; display: none; z-index: 1; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 7px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--ink2); font-weight: 500; }
+tr.on td { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>スタミナが足りるときと、足りないときのタイム</h1>
+<p class="sub" id="cond"></p>
+<div class="filters" id="filters"></div>
+<div class="tiles" id="tiles"></div>
+<section class="card">
+  <h2>ゴールタイムの分布</h2>
+  <div class="legend"><span><i style="background:var(--enough)"></i>スタミナが必ず足りる場合</span><span><i style="background:var(--usual)"></i>いつもどおり体力が減る場合</span></div>
+  <div id="time"></div><div class="tip"></div>
+</section>
+<section class="card">
+  <h2>体力不足で遅れた秒数の分布</h2>
+  <p class="sub">同じ乱数で走った1回ずつを比べた差です</p>
+  <div id="loss"></div><div class="tip"></div>
+</section>
+<section class="card">
+  <h2>条件ごとの値</h2>
+  <div class="scroll"><table id="table"></table></div>
+</section>
+<p class="sub">umasim の派生版で計算しています（単騎。順位やほかのウマ娘の条件は近似）。</p>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const W = DATA.histogram_width, cases = DATA.cases, c = DATA.conditions;
+const $ = id => document.getElementById(id);
+const pct = (v, d = 1) => (v * 100).toFixed(d) + '%';
+const clock = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
+const uniq = a => [...new Set(a)];
+let cur = cases[0];
+
+// 条件
+$('cond').textContent = [c.course.racecourse + ' ' + c.course.course_name, c.course.condition, c.uma.style,
+  'スピード' + c.uma.speed + '・パワー' + c.uma.power + '・根性' + c.uma.guts + '・賢さ' + c.uma.wisdom, cases[0].n.toLocaleString() + '回'].join('　');
+
+// 選ぶ欄（値が1つだけなら出さない）
+const sel = {};
+[['stamina', 'スタミナ', v => v], ['debuff_percent', '相手のスタミナデバフの合計', v => v ? v + '%' : 'なし']].forEach(([key, label, text]) => {
+  const values = uniq(cases.map(x => x[key]));
+  if (values.length < 2) { sel[key] = { value: values[0] }; return; }
+  const l = document.createElement('label'), s = document.createElement('select');
+  l.append(label, s);
+  values.forEach(v => s.add(new Option(text(v), v)));
+  s.onchange = draw;
+  $('filters').append(l); sel[key] = s;
+});
+
+// 細かい刻みを、見やすい幅にまとめ直す。幅は分布の広がりで決め、全部の条件で同じにする
+function rebin(h, step) {
+  const k = Math.round(step / W), m = new Map();
+  let n = 0;
+  h.forEach(([b, v]) => { const i = Math.floor(b / k); m.set(i, (m.get(i) || 0) + v); n += v; });
+  m.forEach((v, i) => m.set(i, v / n));
+  return m;
+}
+const range = keys => {
+  let lo = Infinity, hi = -Infinity;
+  cases.forEach(x => keys.forEach(k => { lo = Math.min(lo, x[k][0][0] * W); hi = Math.max(hi, (x[k][x[k].length - 1][0] + 1) * W); }));
+  return [lo, hi];
+};
+const nice = (span, n) => [0.1, 0.2, 0.5, 1, 2, 5, 10].find(v => span / v <= n) || 20;
+
+// 棒（1系列）か、階段の線＋薄い塗り（2系列）で描く
+function hist(id, keys, colors, names, fmt, stepText) {
+  const box = $(id), tip = box.nextElementSibling;
+  const [lo0, hi0] = range(keys), step = nice(hi0 - lo0, 50);
+  const a = Math.floor(lo0 / step + 1e-9), z = Math.max(Math.ceil(hi0 / step - 1e-9), a + 5);
+  const maps = keys.map(k => rebin(cur[k], step));
+  const top = Math.max(...maps.flatMap(m => [...m.values()]));
+  const yStep = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25].find(v => top / v <= 5) || 0.25;
+  const yMax = Math.ceil(top / yStep - 1e-9) * yStep;
+  const vw = 900, vh = 300, L = 52, R = 12, T = 22, B = 46;
+  const x = i => L + (i - a) / (z - a) * (vw - L - R), y = v => vh - B - v / yMax * (vh - T - B);
+  let g = '';
+  for (let v = 0; v <= yMax + 1e-9; v += yStep) g += `<line x1="${L}" x2="${vw - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+  const tick = nice((z - a) * step, 9), t0 = Math.ceil(a * step / tick - 1e-9);
+  for (let t = t0; t * tick <= z * step + 1e-9; t++) g += `<text x="${x(t * tick / step)}" y="${vh - B + 20}" text-anchor="middle">${fmt(t * tick)}</text>`;
+  g += `<text x="${(L + vw - R) / 2}" y="${vh - 4}" text-anchor="middle">${stepText}</text>`;
+  if (keys.length === 1) {
+    const w = x(a + 1) - x(a), bw = Math.min(24, w - 2);
+    maps[0].forEach((v, i) => {
+      const h = y(0) - y(v), r = Math.min(4, h, bw / 2), l = x(i) + (w - bw) / 2;
+      g += `<path d="M${l},${y(0)}v${-(h - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${h - r}z" fill="${colors[0]}"/>`;
+      if (v === top) g += `<text class="val" x="${l + bw / 2}" y="${y(v) - 6}" text-anchor="middle">${pct(v)}</text>`;
+    });
+  } else {
+    maps.forEach((m, s) => {
+      let d = `M${x(a)},${y(0)}`;
+      for (let i = a; i < z; i++) { const v = y(m.get(i) || 0); d += `L${x(i)},${v}L${x(i + 1)},${v}`; }
+      d += `L${x(z)},${y(0)}`;
+      g += `<path d="${d}" fill="${colors[s]}" fill-opacity=".1" stroke="${colors[s]}" stroke-width="2" stroke-linejoin="round"/>`;
+    });
+  }
+  g += `<rect id="${id}-hl" y="${T}" height="${vh - T - B}" width="${x(a + 1) - x(a)}" fill="var(--ink)" opacity="0"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${names.join('と')}の分布。値は下の表にもあります">${g}</svg>`;
+  const svg = box.firstChild, hl = $(id + '-hl');
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), i = Math.floor(a + ((e.clientX - r.left) / r.width * vw - L) / (vw - L - R) * (z - a));
+    if (i < a || i >= z) return svg.onpointerleave();
+    hl.setAttribute('x', x(i)); hl.setAttribute('opacity', .07);
+    tip.innerHTML = `${fmt(i * step)}〜${fmt((i + 1) * step)}<br>` + maps.map((m, s) => `${names[s]} <b>${pct(m.get(i) || 0)}</b>`).join('<br>');
+    tip.style.display = 'block';
+    const card = box.parentElement.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(e.clientX - card.left + 14, card.width - tip.offsetWidth - 8)) + 'px';
+    tip.style.top = (e.clientY - card.top - tip.offsetHeight - 12) + 'px';
+  };
+  svg.onpointerleave = () => { tip.style.display = 'none'; hl.setAttribute('opacity', 0); };
+}
+
+const over = (x, s) => x.loss_at_least.find(v => v.seconds === s);
+const sec = (v, d = 2) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d) + '秒';
+function draw() {
+  cur = cases.find(x => x.stamina === +sel.stamina.value && x.debuff_percent === +sel.debuff_percent.value);
+  const l = cur.time_loss, tile = (n, v, d) => `<div class="tile"><p class="l">${n}</p><p class="v">${v}</p><p class="d">${d}</p></div>`;
+  const ci = o => `95%信頼区間 ${pct(o.rate_ci95_low)}〜${pct(o.rate_ci95_high)}`;
+  $('tiles').innerHTML =
+    tile('平均の遅れ', sec(l.mean_seconds), l.ci95_half == null ? '' : `95%信頼区間 ±${sec(l.ci95_half)}`) +
+    tile('0.5秒以上遅れた回', pct(over(cur, .5).rate), ci(over(cur, .5))) +
+    tile('1秒以上遅れた回', pct(over(cur, 1).rate), ci(over(cur, 1))) +
+    tile('最大スパート率', pct(cur.max_spurt_rate), `95%信頼区間 ${pct(cur.max_spurt_rate_ci95_low)}〜${pct(cur.max_spurt_rate_ci95_high)}`);
+  hist('time', ['enough_time', 'time'], ['var(--enough)', 'var(--usual)'], ['必ず足りる場合', 'いつもどおり'], clock, 'ゴールタイム（左ほど速い）');
+  hist('loss', ['loss'], ['var(--usual)'], ['この遅れの回'], v => v.toFixed(1) + '秒', '遅れ（右ほど遅い）');
+  $('table').innerHTML = '<tr><th>スタミナ</th><th>デバフ</th><th>平均タイム</th><th>必ず足りる場合</th><th>平均の遅れ</th><th>90%の回はこれ以内</th><th>99%の回はこれ以内</th><th>1秒以上遅れ</th><th>最大スパート率</th></tr>' +
+    cases.map(x => `<tr class="${x === cur ? 'on' : ''}"><td>${x.stamina}</td><td>${x.debuff_percent ? x.debuff_percent + '%' : 'なし'}</td><td>${sec(x.mean_time_seconds)}</td><td>${sec(x.enough_mean_time_seconds)}</td><td>${sec(x.time_loss.mean_seconds)}</td><td>${sec(x.loss_quantiles_seconds.p90)}</td><td>${sec(x.loss_quantiles_seconds.p99)}</td><td>${pct(over(x, 1).rate)}</td><td>${pct(x.max_spurt_rate)}</td></tr>`).join('');
+}
+draw();
+</script>
+</body>
+</html>

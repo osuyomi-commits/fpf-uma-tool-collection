@@ -52,7 +52,7 @@ CHECK_INTERVAL = 20 * 60 * 60           # 自動の確認は、だいたい1日�
 
 # 更新で触らない場所（使う人の物）。中の README.md だけは配っている説明なので更新する
 USER_DIRS = ("inventory/", "records/", "data/")
-NEVER = (".git/", BACKUP_DIR + "/", "drafts/", "engine/", ".venv/")
+NEVER = (".git/", BACKUP_DIR + "/", "drafts/", ".venv/")
 
 
 class UpdateError(Exception):
@@ -147,7 +147,7 @@ def source():
 
 
 def download(url, timeout, limit):
-    request = urllib.request.Request(url, headers={"User-Agent": "fpf-uma-tools-update"})
+    request = urllib.request.Request(url, headers={"User-Agent": "fpf-uma-tool-collection-update"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             data = response.read(limit + 1)

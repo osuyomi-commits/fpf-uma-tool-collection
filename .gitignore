@@ -36,8 +36,23 @@ records/*
 # Discord に載せる記事の下書きとスクショ（スクショは第三者のサイトの画面なのでリポジトリに入れない）
 drafts/
 
-# 元の umasim から派生させた計算部品。別のリポジトリ（fpf-umasim）に置き、使う人が engine/umasim に取ってくる
-engine/
+# 元の umasim から派生させた計算部品（engine/umasim）は、道具の組み立てに要る部分（utility・race・mcp と Gradle の設定）だけを入れる。
+# 元の umasim のほかの部品（育成・Web 版・GUI など）とデータは入れない（データは uma-data スキルで data/umasim/ に取ってくる）
+engine/umasim/*
+!engine/umasim/.gitignore
+!engine/umasim/LICENSE
+!engine/umasim/README.md
+!engine/umasim/CHANGES.md
+!engine/umasim/build.gradle.kts
+!engine/umasim/settings.gradle.kts
+!engine/umasim/gradle.properties
+!engine/umasim/gradlew
+!engine/umasim/gradlew.bat
+!engine/umasim/gradle/
+!engine/umasim/utility/
+!engine/umasim/race/
+!engine/umasim/mcp/
+!engine/umasim/tools/
 # その道具を Claude につなぐ設定（PC ごとに違うので、各自が作る。docs/tools/umasim-mcp.md の6章）
 .mcp.json
 

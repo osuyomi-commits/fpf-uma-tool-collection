@@ -376,7 +376,7 @@ PARSERS = {
 
 def http_get(url, accept=None, attempts=3):
     """URL の中身をバイト列で返す。つながらないときは数回やり直し、それでも失敗したら次にすることを添えて止める。"""
-    headers = {"User-Agent": "fpf-uma-tools-data-fetch"}
+    headers = {"User-Agent": "fpf-uma-tool-collection-data-fetch"}
     if accept:
         headers["Accept"] = accept
     request = urllib.request.Request(url, headers=headers)

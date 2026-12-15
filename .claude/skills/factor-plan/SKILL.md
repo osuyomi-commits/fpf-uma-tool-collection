@@ -23,7 +23,7 @@ description: factor-req の因子化要件と、因子の在庫（inventory/my-i
 
 ## 進め方
 
-1. 要件を読む。`records/factor-req/` の一番新しい記録（どれを使うか本人に確かめる）の「因子化要件」の表を読む。無ければ先に `factor-req` を案内する。
+1. 要件を読む。`records/<レギュレーション>/factor-req/` の一番新しい記録（どれを使うか本人に確かめる）の「因子化要件」の表を読む。無ければ先に `factor-req` を案内する。
 2. 在庫を読む。`inventory/my-inventory.csv` と `inventory/server/*.csv`。
    - 個体は「ファイル＋個体ID」で区別する（別の人のファイルで個体ID が重なることがあるため）。
    - 列が `inventory-format.md` と違うファイルは読まずに名前を伝え、`server-share` で確かめるよう案内する。
@@ -44,7 +44,7 @@ description: factor-req の因子化要件と、因子の在庫（inventory/my-i
 
 ## 記録の形式
 
-ファイル: `records/factor-plan/<日付>_<育成ウマ娘>.md`（日付は `YYYY-MM-DD`）。
+ファイル: `records/<レギュレーション>/factor-plan/<日付>_<育成ウマ娘>.md`（日付は `YYYY-MM-DD`）。
 
 - 冒頭に前提: 読んだ要件の記録のファイル名、読んだ在庫のファイルと読んだ日、へろへろさんのシートの版と確認日。
 - 「候補」の表: `ファイル | 個体ID | キャラ | 満たす要件（位置・★）| 出典 | フレンドID | 確認日 | 注意`
@@ -53,6 +53,6 @@ description: factor-req の因子化要件と、因子の在庫（inventory/my-i
 
 ## ほかのスキルへの受け渡し
 
-- 読む: `records/factor-req/*.md`、`inventory/my-inventory.csv`、`inventory/server/*.csv`
-- 書く: `records/factor-plan/<日付>_<育成ウマ娘>.md`
+- 読む: `records/<レギュレーション>/factor-req/*.md`、`inventory/my-inventory.csv`、`inventory/server/*.csv`
+- 書く: `records/<レギュレーション>/factor-plan/<日付>_<育成ウマ娘>.md`
 - 在庫に無い親を見つけたら `factor-inventory`、サーバーの在庫が読めなければ `server-share` へ。

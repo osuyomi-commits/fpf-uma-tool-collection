@@ -69,15 +69,15 @@
 
 | ファイル | 書くスキル | 読むスキル |
 |---|---|---|
-| `records/skill-strength/<コース>_<脚質>.csv`（スキル名・バ身差・入力の前提・シートの版・日付） | `skill-strength` | `skill-pt`・`factor-req`・`pvp-eval` |
-| `records/skill-plan/<日付>_<育成ウマ娘>_<コース>_<脚質>.md`（uma-checker のコピーから作った表と、画面の合計） | `skill-pt` | `factor-req` |
-| `records/exam/<日付>_<育成ウマ娘>.md` | `exam-score` | `factor-req` |
-| `records/factor-req/<日付>_<育成ウマ娘>.md` | `factor-req` | `factor-plan` |
+| `records/<レギュレーション>/skill-strength/<コース>_<脚質>.csv`（スキル名・バ身差・入力の前提・シートの版・日付） | `skill-strength` | `skill-pt`・`factor-req`・`pvp-eval` |
+| `records/<レギュレーション>/skill-plan/<日付>_<育成ウマ娘>_<コース>_<脚質>.md`（uma-checker のコピーから作った表と、画面の合計） | `skill-pt` | `factor-req` |
+| `records/<レギュレーション>/exam/<日付>_<育成ウマ娘>.md` | `exam-score` | `factor-req` |
+| `records/<レギュレーション>/factor-req/<日付>_<育成ウマ娘>.md` | `factor-req` | `factor-plan` |
 | `inventory/my-inventory.csv` | `factor-inventory` | `factor-plan`・`server-share` |
 | `inventory/share-<日付>.csv` | `server-share` | （人が Discord に添付） |
 | `inventory/server/*.csv` | 人が Discord から保存し、`server-share` が形式を確かめる | `factor-plan` |
-| `records/factor-plan/<日付>_<育成ウマ娘>.md`（候補・へろへろさんのシートに入れた値・確率の欄の値） | `factor-plan` | — |
-| `records/eval/<日付>_<育成ウマ娘>_<コース>_<脚質>.md` | `pvp-eval` | — |
+| `records/<レギュレーション>/factor-plan/<日付>_<育成ウマ娘>.md`（候補・へろへろさんのシートに入れた値・確率の欄の値） | `factor-plan` | — |
+| `records/<レギュレーション>/eval/<日付>_<育成ウマ娘>_<コース>_<脚質>.md` | `pvp-eval` | — |
 
 ## 基礎知識（れがさんの資料）
 
@@ -110,10 +110,11 @@
 - `update-manifest.json`: 版と、配っているファイルのハッシュの一覧。使う人が変えたファイルを見分けるのにも使う。
 - 自動の確認は Claude Code の SessionStart フック。`/uma-setup` の中で本人に断ってから、`.claude/settings.local.json` に入れる。共通の `.claude/settings.json` に入れないのは、Python が無い PC や、呼び方が `python` でない PC で、開くたびにエラーが出るため。
 - 自動でするのは知らせるところまで。書き換えは本人が「はい」と言ってから。
-- 触らない場所: `inventory/`・`records/`・`data/`（中の README だけは更新する）、`.local.` の付くファイル、`.env`、`backup/`、`engine/`。
+- 触らない場所: `inventory/`・`records/`・`data/`（中の README だけは更新する）、`.local.` の付くファイル、`.env`、`backup/`。`engine/umasim` の組み立てた物（`build/` など）は一覧に入らないので触らない。
 - 使う人が変えたファイルは、新しい版でも変わっていれば `backup/` に控えて置き換え、変わっていなければそのまま残す。
 - 使う人の PC から見えるよう、リポジトリは公開にする必要がある（非公開だと、確認も zip の取得もできない）。
-- `engine/umasim` の道具（別のリポジトリ `fpf-umasim`）の更新は、まだこの仕組みに入っていない。今は `engine/umasim` で `git pull` して組み立て直す。
+- `engine/umasim` の道具のソースも、この仕組みで更新する。更新したあとは組み立て直す（`docs/tools/umasim-mcp.md` の6章）。
+- `engine/umasim` のテスト（`:race:jvmTest`）は、元の umasim の `data/skill_data.txt` を `engine/umasim/data/` に置かないと動かない（`data/` はこのリポジトリに入れない）。
 
 ### 新しい版の出し方（作る人向け）
 
