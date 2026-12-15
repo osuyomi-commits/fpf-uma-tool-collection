@@ -19,7 +19,7 @@
 | 1・2 | 取るスキルを、技能試験の点数（スキルの部分）が最大になるように決める。ステータスとレースのボーナスは、その回のお知らせで本人が確かめる | [見る用さんのシート](../tools/miru-sheets.md)（スキル評価点最大値計算機 ver.3 の「技能試験」モード、スキル査定効率ソート機の「技能試験高効率スキル早見表」） | `exam-score` |
 | 3 | 因子化要件・有用なサポカ | 1・2 で取ると決めたスキルのうち、デッキで取れないものを因子化要件にする。サポカは [umasim のデータ](../tools/umasim-data.md)で引く。補助に [因子要件まとめシート](../tools/herohero-factor-req.md) | `factor-req` |
 | 4 | 因子の在庫 | [因子情報抽出システム](../tools/herohero-factor-ocr.md)、[UMACAPTURE（検証中）](../tools/umacapture.md)、自分の手で親を探すなら [ウマ娘DB](../tools/uma-pure-db.md)・[chronogenesis.net](../tools/chronogenesis.md)。Claude が読むのはゲーム画面のスクショ・この2つのサイトの因子のスクショ・抽出システムの2列・UMACAPTURE の書き出し・人が書いたテキスト | `factor-inventory`・`server-share` |
-| 5 | 親を選ぶ・継承率 | [因子要件まとめシート](../tools/herohero-factor-req.md) の確率の欄（Claude と進めるときはこれだけ）。自分の手では [ウマ娘設計図](../tools/u-ma-design.md)、[ウマ娘DB](../tools/uma-pure-db.md) も | `factor-plan` |
+| 5 | 親を選ぶ・継承率。埋まらないぶんを補うサポカと、借りるならどの親か | Claude と進めるときは、自分の因子とサーバーの因子一覧から計算する（チャンミ・LoH と同じ。相性値は [見る用さんの相性値計算シート](../tools/miru-sheets.md) のコピーなど）。補助に [因子要件まとめシート](../tools/herohero-factor-req.md) の確率の欄。自分の手では [ウマ娘設計図](../tools/u-ma-design.md)、[ウマ娘DB](../tools/uma-pure-db.md) も | `factor-plan` |
 
 個体を1つの数字で評価するツールは作りません（点数そのものがゲーム内で出るため）。
 
