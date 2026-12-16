@@ -51,19 +51,41 @@ Claude がスクリプトを動かしたりファイルを書いたりする前�
 - 「Yes, and don't ask again」は、同じコマンドを次から聞かなくなります。分かってから選んでください。
 - やめたいときは「No」。理由を書くと Claude に伝わります。
 
-## 5. Python を入れる（データを使うため）
+## 5. 要るツールを確かめて入れる
 
-スキル・キャラ・サポカのデータ（umasim のデータ）を取ってくるのに Python を使います。
+使う道具によって、PC に入れておくツールが変わります。まず Claude に「要るツールが入っているか確かめて」と頼むのがおすすめです。確認のコマンドを動かして、入っているか・版が足りるかを表で答えます。
 
-- Windows: https://www.python.org/downloads/ からインストーラを入れる。最初の画面で「Add python.exe to PATH」にチェックを入れてください。
-- Mac: 同じページから入れる。
-- 入ったか分からないときは、Claude に「Python が入っているか確かめて」と頼んでください。
+| ツール | 何に使う | 要る人 | 自分で確かめるとき |
+|---|---|---|---|
+| Python 3.9 以上 | データ（スキル・キャラ・サポカ）の取得と変換、uma-checker の CSV の読み取り、継承率の計算、このフォルダの更新 | ほぼ全員 | `python --version`（Windows で見つからなければ `py --version`） |
+| JDK 17 | umasim の計算の道具（スキルの強さ・スタミナの計算） | 計算の道具を使う人だけ（任意・試作） | `java -version`（17 以上と出ればよい） |
+| Git | このフォルダを git で置く・git で更新する | 任意。ZIP で置いた人は要りません | `git --version` |
 
-入ったら、Claude に「データを取ってきて」と頼むと、`uma-data` スキルが取得と変換をします（→ [docs/tools/umasim-data.md](docs/tools/umasim-data.md)）。
+入れ方は、次の2つから選べます。
+
+- **A. Claude に入れてもらう（おすすめ・Windows）**: 「Python を入れて」のように頼みます。Claude が、入れるもの・出どころ・動かすコマンドを先に見せ、「入れて」と答えたときだけ、Windows の winget で入れます。
+  - 途中で「このアプリがデバイスに変更を加えることを許可しますか？」が出たら、自分で「はい」を押します。
+  - winget を初めて使うときに、利用規約への同意を聞かれることがあります。同意は Claude が代わりにせず、表示されたコマンドを自分の PowerShell で動かして、自分で同意してください。
+  - 入れ終わったら、Claude Code（デスクトップアプリ）を開き直します。開き直すまで、新しいツールが見つからないことがあります。
+- **B. 自分で入れる**:
+  - Python: https://www.python.org/downloads/ からインストーラを入れる。Windows では、最初の画面で「Add python.exe to PATH」にチェックを入れてください。
+  - JDK 17: https://adoptium.net/ の「Temurin 17」（LTS）を入れる。Windows のインストーラでは「Set JAVA_HOME variable」もオンにするのがおすすめです。
+  - Git: https://git-scm.com/ から入れる（任意）。
+  - Mac も同じページから入れられます（Mac では試していません）。
+
+Claude が Windows で使うコマンドは次のとおりです（2026-12-16 に、この名前のパッケージがあることを確かめました）。
+
+| ツール | コマンド |
+|---|---|
+| Python | `winget install --id Python.Python.3.13 -e --source winget` |
+| JDK 17 | `winget install --id EclipseAdoptium.Temurin.17.JDK -e --source winget` |
+| Git | `winget install --id Git.Git -e --source winget` |
+
+Python が入ったら、Claude に「データを取ってきて」と頼むと、`uma-data` スキルが取得と変換をします（→ [docs/tools/umasim-data.md](docs/tools/umasim-data.md)）。
 
 ### umasim の計算の道具（任意・試作）
 
-スキルの強さやスタミナを詳しく計算したい人は、Claude に「umasim の計算の道具を入れて」と頼んでください。git と JDK 17 が要ります（→ [docs/tools/umasim-mcp.md](docs/tools/umasim-mcp.md) の6章）。
+スキルの強さやスタミナを詳しく計算したい人は、Claude に「umasim の計算の道具を入れて」と頼んでください。JDK 17 が要ります（上の表）（→ [docs/tools/umasim-mcp.md](docs/tools/umasim-mcp.md) の6章）。
 
 ## 6. 基礎知識の資料を置く（任意）
 
