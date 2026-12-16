@@ -80,7 +80,7 @@
 | ファイル | 書くスキル | 読むスキル |
 |---|---|---|
 | `records/<レギュレーション>/skill-plan/<日付>_<育成ウマ娘>_<コース>_<脚質>_uma-checker.csv`（段階0。本人が保存した CSV そのもの）と `..._一覧.md`（前提・予算と、CSV から作った取れるスキルの一覧、画面の合計） | `skill-pt` | `skill-strength`・`factor-plan`（CSV。デッキで取れるスキルを外すため） |
-| `records/<レギュレーション>/skill-strength/<コース>_<脚質>_<育成ウマ娘>.csv`（スキル名・バ身差・条件・入力の前提・シートの版・日付）と `..._umasim.csv`（短縮秒数）、`..._組に足す_umasim.csv`（段階2の組を対照にして候補を測ったもの） | `skill-strength` | `skill-strength`（段階2）・`stamina-check`・`factor-req`・`pvp-eval` |
+| `records/<レギュレーション>/skill-strength/<コース>_<脚質>_<育成ウマ娘>.csv`（スキル名・バ身差・条件・入力の前提・シートの版・日付）と `..._umasim.csv`（短縮秒数）、`..._組の中の点数_umasim.csv`（段階2の組を持たせた前提で、組の中は抜くと遅れる秒数・組の外は足すと縮む秒数） | `skill-strength` | `skill-strength`（段階2）・`stamina-check`・`factor-req`・`pvp-eval` |
 | `records/<レギュレーション>/skill-plan/<日付>_<育成ウマ娘>_<コース>_<脚質>_取るスキル.md`（段階2。選んだ組・合計・次点の組・因子の候補。まとめて測った入力と出力も同じフォルダ） | `skill-strength` | `stamina-check`・`factor-req` |
 | `records/<レギュレーション>/stamina/<日付>_<育成ウマ娘>_<コース>_<脚質>.*`（道具の入力・出力・グラフとまとめ） | `stamina-check` | — |
 | `records/<レギュレーション>/exam/<日付>_<育成ウマ娘>.md` | `exam-score` | `factor-req` |
