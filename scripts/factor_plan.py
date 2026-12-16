@@ -12,6 +12,8 @@
     - 継承1回で、ある実体（6枠のどれかの1つの因子）が発動する確率
         p = 基礎継承率[種類][★] × (100 + 相性アビリティなら 10 + 枠の相性値) / 100   （1 を超えたら 1 で止める）
       枠は 親1・祖1・祖2・親2・祖3・祖4 の6つ。親と祖の違いは枠の相性値だけ。
+      ただし親の本人の枠（親1・親2）の緑因子（その親の固有スキル＝継承固有）は抽選ではなく、育成開始時に確定
+      （p = 1。ヒント Lv ＝ その親の緑の★。2026-12-16 ユーザー）。祖（祖1〜祖4）の緑は今までどおり抽選。
     - 継承は育成中に2回。2回も実体どうしも独立として扱う:
         P(そのスキルを1回も継承できない) = Π_e (1 − p_e)^2   （そのスキルを与える全実体 e）
       ゲームでは各回に2パターンから1つを選べるので、この値は選択を含まない控えめな値（実際より継承しにくく出る）。
@@ -64,6 +66,12 @@ ABILITY_BONUS = 10
 
 # 継承の回数（育成中）
 INHERIT_TIMES = 2
+
+# 育成開始時に確定でヒントがもらえる枠の緑因子（その親の固有スキル＝継承固有）。
+# 2026-12-16 ユーザー（前の因子プランナーの決めと同じ）: 親2体の継承固有は開始時に確定で、ヒント Lv ＝ その親の緑の★（1〜3）。
+# さらに育成中2回の継承の抽選で Lv が足されることがある（上限5）。祖4体の緑は2回の抽選で来たときだけ。
+CONFIRMED_SLOTS = ("親1", "親2")
+CONFIRMED_TYPE = "緑"
 
 # 6枠。前の3つが1人目の親（本人・その親1・その親2）、後ろの3つが2人目の親
 SLOTS = ["親1", "祖1", "祖2", "親2", "祖3", "祖4"]
@@ -384,6 +392,11 @@ def load_requirements(spec, root):
 # 継承の計算
 # ---------------------------------------------------------------------------
 
+def is_confirmed(slot, ftype):
+    """育成開始時に確定でヒントがもらえる実体か（親の本人の枠の緑因子）。"""
+    return slot in CONFIRMED_SLOTS and ftype == CONFIRMED_TYPE
+
+
 def entity_probability(ftype, stars, affinity, ability):
     """継承1回で、その実体が発動する確率と、1 で止めたかどうか。基礎継承率が無ければ (None, False)。"""
     base = base_rate(ftype, stars)
@@ -415,9 +428,14 @@ def skill_inheritance(slots, key, affinity, ability):
         for factor in slots[slot]:
             if skill_key(factor["name"]) != key:
                 continue
-            p, capped = entity_probability(factor["type"], factor["stars"], affinity.get(slot, 0), slot in ability)
+            confirmed = is_confirmed(slot, factor["type"])
+            if confirmed:
+                # 親の緑（継承固有）は開始時に確定。相性値・抽選は関係しない（ヒント Lv は★）
+                p, capped = 1.0, False
+            else:
+                p, capped = entity_probability(factor["type"], factor["stars"], affinity.get(slot, 0), slot in ability)
             givers.append({"slot": slot, "name": factor["name"], "type": factor["type"], "stars": factor["stars"],
-                           "p": p, "capped": capped, "note": factor.get("note", "")})
+                           "p": p, "capped": capped, "confirmed": confirmed, "note": factor.get("note", "")})
             if p is not None:
                 miss *= (1 - p) ** INHERIT_TIMES
     return {"givers": givers, "p_miss": miss, "p_any": 1 - miss}
@@ -651,7 +669,9 @@ def _givers_text(givers):
     parts = []
     for g in givers:
         text = "%s %s★%d" % (g["slot"], g["type"], g["stars"])
-        if g["p"] is None:
+        if g.get("confirmed"):
+            text += "（開始時に確定・ヒント Lv%d）" % g["stars"]
+        elif g["p"] is None:
             text += "（基礎継承率が無い種類）"
         elif g["capped"]:
             text += "（1 で止めた）"
@@ -744,13 +764,23 @@ def run(config, root, cards=None, today=None):
     return out
 
 
+def _hint_cell(givers, hint_lv):
+    """「継承で付くヒント Lv の期待値」の列。親の緑（確定）には、期待値の式を変えずに注記だけ足す。"""
+    if not givers:
+        return ""
+    text = "" if hint_lv is None else "%.2f" % hint_lv
+    if any(g.get("confirmed") for g in givers):
+        text = (text + " " if text else "") + "（親の緑は開始時に Lv＝★で確定。抽選で上乗せ・上限5）"
+    return text
+
+
 def skill_rows(reqs, table, hint_lv):
     """継承率の表の行（点数の大きい順）。"""
     rows = []
     for r in sorted(reqs, key=lambda x: -x["score"]):
         t = table[r["key"]]
         rows.append([r["skill"] + ("（デッキで取れる・予算外）" if r.get("deck") else ""), "%.4g" % r["score"], _givers_text(t["givers"]), _pct(t["p_any"]), _pct(t["p_miss"]),
-                     "" if hint_lv is None or not t["givers"] else "%.2f" % hint_lv])
+                     _hint_cell(t["givers"], hint_lv)])
     return rows
 
 
@@ -770,7 +800,8 @@ def render_markdown(result, config, top=20, detail_top=3):
     out = ["# 親の組の継承率・おすすめのサポカ・レンタルのおすすめ", "",
            "- 値は、継承2回と実体どうしを独立とし、各回の2パターンからの選択を含まない**控えめな値**（実際より継承しにくく出る）。",
            "- 継承1回の確率 = 基礎継承率 × (100 + 相性アビリティなら 10 + 枠の相性値) / 100（1 を超えたら 1 で止める）。"
-           "基礎継承率は一般に知られている値（白 3/6/9%・緑 5/10/15%・赤 1/3/5%・レース 1/2/3%）。",
+           "基礎継承率は一般に知られている値（白 3/6/9%・緑 5/10/15%・赤 1/3/5%・レース 1/2/3%）。"
+           "ただし親の本人の枠（親1・親2）の緑（継承固有）は抽選でなく育成開始時に確定（ヒント Lv ＝ 緑の★）。祖の緑は抽選のまま。",
            "- 1人目の親: %s ／ 2人目の親: %s" % (result["parent_a"] or "なし", result["parent_b"] or "なし（レンタルで探す）")]
     if result["expected_hint_level"] is not None:
         src = (config.get("hint_level_distribution") or {}).get("source", "")

@@ -337,5 +337,109 @@ class RunTest(unittest.TestCase):
             factor_plan.run(config, self.root, cards=CARDS)
 
 
+class ConfirmedGreenTest(unittest.TestCase):
+    """親の本人の枠（親1・親2）の緑因子（継承固有）は開始時に確定。祖の緑は抽選のまま（2026-12-16 ユーザー）。"""
+
+    def slots(self, **placed):
+        slots = {s: [] for s in factor_plan.SLOTS}
+        for slot, factor in placed.items():
+            slots[slot] = [factor]
+        return slots
+
+    def test_parent_green_is_confirmed(self):
+        key = factor_plan.skill_key("テスト固有")
+        for slot in ("親1", "親2"):
+            # 相性値が 0 でも、相性アビリティが無くても、確定（p = 1）
+            res = factor_plan.skill_inheritance(
+                self.slots(**{slot: factor_plan.make_factor("テスト固有", "緑", 3)}), key, {}, set())
+            self.assertEqual(res["p_miss"], 0.0)
+            self.assertEqual(res["p_any"], 1.0)
+            giver = res["givers"][0]
+            self.assertTrue(giver["confirmed"])
+            self.assertEqual(giver["p"], 1.0)
+            self.assertFalse(giver["capped"])
+
+    def test_confirmed_even_with_one_star(self):
+        res = factor_plan.skill_inheritance(
+            self.slots(親1=factor_plan.make_factor("テスト固有", "緑", 1)), factor_plan.skill_key("テスト固有"), {}, set())
+        self.assertEqual(res["p_miss"], 0.0)
+
+    def test_ancestor_green_stays_lottery(self):
+        key = factor_plan.skill_key("テスト固有")
+        for slot, aff in (("祖1", 10), ("祖2", 0), ("祖3", 0), ("祖4", 20)):
+            res = factor_plan.skill_inheritance(
+                self.slots(**{slot: factor_plan.make_factor("テスト固有", "緑", 2)}), key, {slot: aff}, set())
+            p = 0.10 * (100 + aff) / 100
+            self.assertAlmostEqual(res["p_miss"], (1 - p) ** 2, msg=slot)
+            self.assertFalse(res["givers"][0]["confirmed"])
+
+    def test_parent_non_green_stays_lottery(self):
+        # 親の枠でも白・赤は抽選のまま
+        res = factor_plan.skill_inheritance(
+            self.slots(親2=factor_plan.make_factor("テスト末脚", "白", 3)), factor_plan.skill_key("テスト末脚"), {"親2": 10}, set())
+        self.assertAlmostEqual(res["p_miss"], (1 - 0.09 * 1.1) ** 2)
+        self.assertFalse(res["givers"][0]["confirmed"])
+
+    def test_confirmed_plus_ancestor_gives_certain(self):
+        # 親1 の緑が確定なら、祖の緑が重なっても継承できない確率は 0
+        slots = self.slots(親1=factor_plan.make_factor("テスト固有", "緑", 2))
+        slots["祖3"] = [factor_plan.make_factor("テスト固有", "緑", 3)]
+        res = factor_plan.skill_inheritance(slots, factor_plan.skill_key("テスト固有"), {}, set())
+        self.assertEqual(res["p_miss"], 0.0)
+        self.assertEqual([g["confirmed"] for g in res["givers"]], [True, False])
+
+    def test_givers_text_marks_confirmed(self):
+        res = factor_plan.skill_inheritance(
+            self.slots(親1=factor_plan.make_factor("テスト固有", "緑", 3)), factor_plan.skill_key("テスト固有"), {}, set())
+        text = factor_plan._givers_text(res["givers"])
+        self.assertIn("親1 緑★3", text)
+        self.assertIn("開始時に確定", text)
+        ancestor = factor_plan.skill_inheritance(
+            self.slots(祖1=factor_plan.make_factor("テスト固有", "緑", 3)), factor_plan.skill_key("テスト固有"), {}, set())
+        self.assertNotIn("確定", factor_plan._givers_text(ancestor["givers"]))
+
+    def test_inherit_requirement_matches_green_inventory_key(self):
+        # 因子化要件の「（継承）」付き（全角括弧・半角括弧）と、在庫の緑因子の名前が同じキーになる
+        green = factor_plan.skill_key("テスト固有")
+        for req in ("テスト固有（継承）", "テスト固有(継承)", "テスト固有 （継承）", "テスト固有"):
+            self.assertEqual(factor_plan.skill_key(req), green, req)
+        # 実際に要件→継承率の表に結びつく
+        slots = self.slots(親2=factor_plan.make_factor("テスト固有", "緑", 2))
+        table = factor_plan.inheritance_table(slots, [{"key": factor_plan.skill_key("テスト固有（継承）")}], {}, set())
+        self.assertEqual(table[green]["p_miss"], 0.0)
+
+    def test_run_and_markdown_show_confirmed(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(INVENTORY)
+            config = {
+                "requirements": [{"skill": "テスト固有（継承）", "score": 0.5}, {"skill": "テスト末脚", "score": 0.3}],
+                "inventory": ["inventory/my.csv"], "parent_a": "my.csv:me-1", "suggest_cards": False,
+                "hint_level_distribution": {"counts": {"1": 1, "2": 1}}, "today": "2026-12-16",
+            }
+            # me-1 の親2 の位置の緑（テスト固有★3）は me-1 の親（＝祖枠）なので抽選のまま
+            result = factor_plan.run(config, root, cards=[])
+            sres = result["scenarios"][0]
+            k = factor_plan.skill_key("テスト固有")
+            self.assertAlmostEqual(sres["table"][k]["p_miss"], (1 - 0.15) ** 2)
+            # me-2 を2人目の親にして、本人の因子を緑★3 に差し替えると確定になる
+            inds = factor_plan.parse_inventory_text(INVENTORY, "my.csv")
+            me1, me2 = inds[0], inds[1]
+            me2["own"] = [factor_plan.make_factor("テスト固有", "緑", 3)]
+            table = factor_plan.inheritance_table(factor_plan.pair_slots(me1, me2), result["requirements"], {}, set())
+            self.assertEqual(table[k]["p_miss"], 0.0)
+            # 表示: 冒頭の説明と、与える実体の欄
+            result["scenarios"][0]["table"] = table
+            text = factor_plan.render_markdown(result, config)
+            self.assertIn("緑（継承固有）は抽選でなく育成開始時に確定", text)
+            self.assertIn("親2 緑★3（開始時に確定・ヒント Lv3）", text)
+            self.assertIn("親の緑は開始時に Lv＝★で確定", text)
+            base = os.path.join(root, "out")
+            factor_plan.write_outputs(result, base)
+            with io.open(base + ".継承率.csv", encoding="utf-8") as f:
+                self.assertIn("開始時に確定", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()
