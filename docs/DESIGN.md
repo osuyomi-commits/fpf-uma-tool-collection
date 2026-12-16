@@ -122,7 +122,7 @@
 使う人の多くは git を知らないので、zip で置いた人も Claude に「更新して」と頼むだけで新しい版にできるようにする（2026-12-13 ユーザーの依頼。確認にフックを使うのも同じ日の案）。
 
 - `scripts/update.py`: 新しい版の確認・何が変わるかの表示・更新・取り消し。標準ライブラリだけ。会話からは `uma-update` スキルが使う。
-- `update-source.json`: 更新元の GitHub リポジトリ。**公開先が決まるまで空**（空の間は、確認は何もしない）。
+- `update-source.json`: 更新元の GitHub リポジトリ（`osuyomi-commits/fpf-uma-tool-collection` の `main`。2026-12-16 に設定）。空にすると、確認は何もしない。
 - `update-manifest.json`: 版と、配っているファイルのハッシュの一覧。使う人が変えたファイルを見分けるのにも使う。
 - 自動の確認は Claude Code の SessionStart フック。`/uma-setup` の中で本人に断ってから、`.claude/settings.local.json` に入れる。共通の `.claude/settings.json` に入れないのは、Python が無い PC や、呼び方が `python` でない PC で、開くたびにエラーが出るため。
 - 自動でするのは知らせるところまで。書き換えは本人が「はい」と言ってから。
