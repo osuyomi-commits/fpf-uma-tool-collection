@@ -16,8 +16,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with umasim.  If not, see <https://www.gnu.org/licenses/>.
  */
-// Modified by osuyomi-commits on 2026-12-11 and 2026-12-14, based on umasim 38c8759 (https://github.com/mee1080/umasim). License: AGPL v3 (see LICENSE).
-// 【派生版で変更】乱数の出どころを渡せるようにし、掛かりの長さと始まり方を指定できるようにした。変更の一覧は CHANGES.md
+// Modified by osuyomi-commits on 2026-12-11, 2026-12-14 and 2026-12-17, based on umasim 38c8759 (https://github.com/mee1080/umasim). License: AGPL v3 (see LICENSE).
+// 【派生版で変更】乱数の出どころを渡せるようにし、掛かりの長さと始まり方を指定できるようにした。スタートのスキルも発動条件を確かめる（2026-12-17）。変更の一覧は CHANGES.md
 /*
  * This file was ported from uma-clock-emu by Romulus Urakagi Tsai(@urakagi)
  * https://github.com/urakagi/uma-clock-emu
@@ -210,7 +210,11 @@ private fun RaceState.triggerStartSkills() {
         }
     }
     simulation.invokedSkills.forEach { skill ->
-        if (skill.invoke.isStart && !simulation.coolDownMap.containsKey(skill.invoke.coolDownId)) {
+        // 【派生版で変更】スタートのスキル（出遅れの倍率・加算を持つもの）も、発動条件を満たすときだけ効かせる（2026-12-17）。
+        // upstream は条件を確かめずに出遅れ・発動を入れていた（例: 荒磯好みの黄金船が良バ場でも出遅れ +0.1 秒）。
+        // 確かめ方はパッシブ（applyPassive）と同じ skill.check。今のデータのスタートのスキルの条件は、
+        // always・ground_condition・course_distance・ground_type だけで、どれもレース前に決まる（preChecked）
+        if (skill.invoke.isStart && !simulation.coolDownMap.containsKey(skill.invoke.coolDownId) && skill.check(this)) {
             simulation.startDelay *= skill.invoke.startMultiply(this)
             simulation.startDelay += skill.invoke.startAdd(this)
             skills += triggerSkill(skill)

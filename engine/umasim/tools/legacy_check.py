@@ -10,8 +10,9 @@ race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/legacy/ へ別パッケー
 グローバルな Random の呼び出しを、種を入れた1本の Random（LegacyRandom.r）へ機械的に置き換える。
 同じ種を新しいコードの RaceCalculator(system, Random(seed)) に渡し、全フレームが一致するかをテスト（LegacyCompareTest）で比べる。
 
-例外は1つだけ: 位置取り争いの長さ（leadCompetitionTime）は、派生版で脚質適性の係数を掛けるように変えた（2026-12-14）。
-写しの側の同じ式にも同じ係数を掛けてから比べるので、この点は「元と同じ」の確かめに入らず、ほかの部分が同じことを確かめる。
+例外は2つ: 位置取り争いの長さ（leadCompetitionTime）は、派生版で脚質適性の係数を掛けるように変えた（2026-12-14）。
+スタートのスキル（出遅れの倍率・加算を持つもの）は、派生版で発動条件を確かめるように変えた（2026-12-17。triggerStartSkills）。
+写しの側の同じ所にも同じ変更を入れてから比べるので、この2点は「元と同じ」の確かめに入らず、ほかの部分が同じことを確かめる。
 
 使い方（engine/umasim で）:
   python tools/legacy_check.py            # 写しとテストを作る
@@ -33,6 +34,8 @@ FILES = ["calc2/RaceCalculator.kt", "calc2/RaceState.kt", "calc2/SkillChecker.kt
 
 # upstream の leadCompetitionTime（位置取り争いの長さ）の式
 LEAD_TIME = "(700.0 * modifiedGuts).pow(0.5) * 0.012"
+# upstream の triggerStartSkills の、スタートのスキルを選ぶ条件（派生版ではここに skill.check(this) を足した。2026-12-17）
+START_SKILL_IF = "if (skill.invoke.isStart && !simulation.coolDownMap.containsKey(skill.invoke.coolDownId)) {"
 
 
 def show(path):
@@ -48,6 +51,10 @@ def convert(text, path):
     text = re.sub(r"(?<![\w.])Random\.next", "LegacyRandom.r.next", text)
     text = text.replace(".randomOrNull()", ".randomOrNull(LegacyRandom.r)")
     text = text.replace(".shuffled()", ".shuffled(LegacyRandom.r)")
+    if path == "calc2/RaceCalculator.kt":
+        # 派生版でわざと変えた所（スタートのスキルも発動条件を確かめる）を、写しにも入れる
+        assert text.count(START_SKILL_IF) == 1, "triggerStartSkills の条件が見つかりません"
+        text = text.replace(START_SKILL_IF, START_SKILL_IF[:-3] + " && skill.check(this)) {")
     if path == "calc2/RaceState.kt":
         # 新しいコードの Track と型が違うので、既定のコースだけ upstream の Track() に
         text = text.replace("recentEventTrackList.firstOrNull() ?: Track()", "Track()")
