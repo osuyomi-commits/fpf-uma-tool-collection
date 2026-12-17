@@ -613,3 +613,113 @@ class ScenarioRowTest(unittest.TestCase):
             self.assertAlmostEqual(scores["my.csv:me-3"]["score"], 288 * 5)
             self.assertAlmostEqual(scores["my.csv:me-3"]["own_score"], 288 * 4)
             self.assertIn("シナリオ因子は 288 点", factor_plan.render_markdown(result, config))
+
+
+FARM_CARDS = [
+    {"id": 32001, "name": "[試験服]周回A", "type": "スピード", "rarity_label": "SSR",
+     "levels": [{"limit_break": 4, "hint_skills": ["テスト末脚", "テスト直線"]}]},
+    {"id": 32002, "name": "[試験服]周回B", "type": "賢さ", "rarity_label": "SSR",
+     "levels": [{"limit_break": 4, "hint_skills": ["テスト末脚", "テスト新スキル"]}]},
+    {"id": 32003, "name": "[試験服]周回C", "type": "根性", "rarity_label": "SR",
+     "levels": [{"limit_break": 4, "hint_skills": ["テスト金"]}]},
+    {"id": 32004, "name": "[試験服]周回D", "type": "パワー", "rarity_label": "SSR",
+     "levels": [{"limit_break": 4, "hint_skills": ["関係ないスキル"]}]},
+]
+FARM_CHARAS = [
+    {"name": "[テスト]ウマP", "variants": [{"rarity": 3, "rank": 1, "skills": ["テスト末脚"]},
+                                           {"rarity": 3, "rank": 5, "skills": ["テスト末脚", "テスト新スキル"]}]},
+    {"name": "[テスト]ウマQ", "variants": [{"rarity": 3, "rank": 5, "skills": ["テスト末脚"]}]},
+]
+
+
+class FarmPlanTest(unittest.TestCase):
+    """因子周回のデッキ（1枚ずつ足す）と育成ウマ娘の案。白因子が付く確率は ○20%・◎25%・金40%、親祖1人につき ×1.1（2026-12-17）。"""
+
+    def _run(self, farm, cards=FARM_CARDS, inventory=False):
+        with tempfile.TemporaryDirectory() as root:
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト末脚,100,見る用さんのシート（技能試験）,\n"
+                        "テスト直線,30,見る用さんのシート（技能試験）,\n"
+                        "テスト新スキル,50,見る用さんのシート（技能試験）,\n")
+            config = {"requirements": "exam.csv", "suggest_cards": False, "farm": farm, "today": "2026-12-17"}
+            if inventory:
+                os.makedirs(os.path.join(root, "inventory"))
+                with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                    f.write(INVENTORY)
+                config["inventory"] = ["inventory/my.csv"]
+            return factor_plan.run(config, root, cards=cards, skills=GOLD_SKILLS, charas=FARM_CHARAS)
+
+    def test_lineage_map(self):
+        lineage = factor_plan.lineage_map(GOLD_SKILLS)
+        self.assertEqual(lineage["テスト直線◎"], ("テスト直線", "◎"))
+        self.assertEqual(lineage["テスト直線"], ("テスト直線", "白"))
+        self.assertEqual(lineage["テスト直線の鬼"], ("テスト直線", "金"))
+        self.assertEqual(lineage["テスト金"], ("テスト末脚", "金"))
+        self.assertNotIn("テスト下位なし金", lineage)
+
+    def test_greedy_deck_with_rates(self):
+        result = self._run({"size": 2})
+        farm = result["scenarios"][0]["farm"]
+        # 親なしなので値 = 点数 × 因子が付く確率。C（金で末脚の系統 40%＝40）→ B（新スキル 20%＝10。末脚は金で入り済み）
+        self.assertEqual([e["name"] for e in farm["picks"]], ["[試験服]周回C", "[試験服]周回B"])
+        self.assertAlmostEqual(farm["picks"][0]["gain"], 40)
+        self.assertEqual(farm["picks"][0]["new"][0]["via"], "テスト金")
+        self.assertAlmostEqual(farm["picks"][1]["gain"], 10)
+        self.assertAlmostEqual(farm["covered_value"], 50)
+        self.assertIn("因子周回のデッキの案", factor_plan.render_markdown(result, {}))
+
+    def test_fixed_card_alternatives_and_chara(self):
+        result = self._run({"size": 1, "fixed": ["[試験服]周回A"]})
+        farm = result["scenarios"][0]["farm"]
+        self.assertEqual([(e["name"], e["fixed"]) for e in farm["picks"]], [("[試験服]周回A", True)])
+        self.assertAlmostEqual(farm["picks"][0]["gain"], 100 * 0.2 + 30 * 0.2)
+        # 残るテスト新スキルを所持スキルで足せるのは、覚醒Lv5 のウマP だけ（50 × 20%）
+        self.assertEqual([(c["name"], round(c["gain"], 9)) for c in farm["charas"]], [("[テスト]ウマP", 10)])
+        # まだ足せるサポカ: C（末脚の系統が 20% → 40% で +20）、B（新スキル +10）
+        self.assertEqual([(e["name"], round(e["gain"], 9)) for e in farm["alternatives"]],
+                         [("[試験服]周回C", 20), ("[試験服]周回B", 10)])
+
+    def test_double_circle_needs_base(self):
+        cards = FARM_CARDS + [{"id": 32005, "name": "[試験服]周回E", "type": "スタミナ", "rarity_label": "SSR",
+                               "levels": [{"limit_break": 4, "hint_skills": ["テスト直線◎"]}]}]
+        # ◎だけでは取れない（○が要る）ので、E だけを先に入れても値は 0
+        farm = self._run({"size": 1, "fixed": ["[試験服]周回E"]}, cards=cards)["scenarios"][0]["farm"]
+        self.assertAlmostEqual(farm["picks"][0]["gain"], 0)
+        # ○を持つ A と一緒なら、直線の系統は 25%（A だけの 20% より +1.5）
+        farm = self._run({"size": 2, "fixed": ["[試験服]周回A", "[試験服]周回E"]}, cards=cards)["scenarios"][0]["farm"]
+        self.assertAlmostEqual(farm["picks"][1]["gain"], 30 * 0.25 - 30 * 0.2)
+
+    def test_ancestor_bonus(self):
+        # 周回の親に me-1（本人 テスト直線・祖 テスト末脚）を入れると、両方の系統が ×1.1
+        result = self._run({"size": 1, "fixed": ["[試験服]周回A"], "parents": ["my.csv:me-1"]}, inventory=True)
+        farm = result["scenarios"][0]["farm"]
+        self.assertAlmostEqual(farm["picks"][0]["gain"], (100 * 0.2 + 30 * 0.2) * 1.1)
+        self.assertTrue(farm["ancestors_used"])
+
+    def test_unknown_fixed_card(self):
+        with self.assertRaises(factor_plan.PlanError):
+            self._run({"fixed": ["無いカード"]})
+
+
+class CardExtraSkillsTest(unittest.TestCase):
+    """umasim のスキル欄に無い金（連続イベントなど）を、本人の入力 card_extra_skills で足す（2026-12-17）。"""
+
+    def test_extra_gold_counts_in_farm(self):
+        with tempfile.TemporaryDirectory() as root:
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\nテスト直線,30,見る用さんのシート（技能試験）,\n")
+            config = {"requirements": "exam.csv", "suggest_cards": False, "today": "2026-12-17",
+                      "farm": {"size": 1, "fixed": ["[試験服]周回D"]},
+                      "card_extra_skills": {"32004": ["テスト直線の鬼", "テスト直線"]}}
+            result = factor_plan.run(config, root, cards=FARM_CARDS, skills=GOLD_SKILLS, charas=[])
+            pick = result["scenarios"][0]["farm"]["picks"][0]
+            # 周回D に足した金（直線の鬼）で、直線の系統が 40%
+            self.assertAlmostEqual(pick["gain"], 30 * 0.4)
+            self.assertEqual(pick["new"][0]["via"], "テスト直線の鬼")
+            # 元のデータは変えない
+            self.assertEqual(FARM_CARDS[3]["levels"][0]["hint_skills"], ["関係ないスキル"])
+
+    def test_unknown_card(self):
+        with self.assertRaises(factor_plan.PlanError):
+            factor_plan.add_card_extra_skills(FARM_CARDS, {"無いカード": ["テスト金"]})
