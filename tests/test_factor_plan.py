@@ -212,6 +212,21 @@ class InventoryAndRequirementTest(unittest.TestCase):
         self.assertEqual(reqs[0]["score"], 0.2)
         with self.assertRaises(factor_plan.PlanError):
             factor_plan.parse_requirements_csv("名前,値\na,1\n")
+        # 「育成で取れる」の列が無い CSV では、印のキーを持たない（deck_csv だけで決まる）
+        self.assertNotIn("own_source", reqs[0])
+
+    def test_requirements_csv_deck_column(self):
+        # 技能試験の全スキルの点（見る用さんのシートの「技能試験」の点）。前提の編成（サポカ6枚・育成ウマ娘・シナリオ）で取れるものに ○
+        text = ("スキル,点数,点数の出どころ,育成で取れる\n"
+                "テスト末脚,120,見る用さんのシート（技能試験）,\n"
+                "テスト直線,95,見る用さんのシート（技能試験）,○\n"
+                "テスト未計測,,見る用さんのシート（技能試験）,×\n")
+        reqs = factor_plan.parse_requirements_csv(text)
+        self.assertEqual([(r["skill"], r["score"], r["own_source"]) for r in reqs],
+                         [("テスト末脚", 120.0, False), ("テスト直線", 95.0, True), ("テスト未計測", None, False)])
+        # 前の列の名前「デッキ」も読む
+        old = factor_plan.parse_requirements_csv("スキル,点数,デッキ\nテスト直線,95,○\n")
+        self.assertTrue(old[0]["own_source"])
 
 
 class RunTest(unittest.TestCase):
@@ -443,3 +458,158 @@ class ConfirmedGreenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExamAllSkillsTest(unittest.TestCase):
+    """技能試験: 全スキルの点の CSV だけで、親なしの個体の点数が出る。育成で取れるスキルは点数にしない（2026-12-17）。"""
+
+    def test_deck_column_and_individual_scores(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(INVENTORY)
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト末脚,120,見る用さんのシート（技能試験）,\n"
+                        "テスト直線,95,見る用さんのシート（技能試験）,○\n")
+            config = {"requirements": "exam.csv", "inventory": ["inventory/my.csv"],
+                      "suggest_cards": False, "today": "2026-12-17"}
+            result = factor_plan.run(config, root, cards=[])
+            # 育成で取れる「テスト直線」は点数にせず、外した理由つきで残す
+            self.assertEqual([r["skill"] for r in result["requirements"]], ["テスト末脚"])
+            skipped = {s["skill"]: s["reason"] for s in result["skipped"]}
+            self.assertEqual(skipped["テスト直線"], factor_plan.OWN_SOURCE_REASON)
+            sres = result["scenarios"][0]
+            # 親を決めないと、レンタルの欄が「その個体だけを親にしたときの点数」になる
+            self.assertEqual(sres["cards"], [])
+            gains = {r["candidate"]["key"]: r["gain"] for r in sres["rentals"]}
+            self.assertIn("my.csv:me-1", gains)
+            # me-1 は テスト末脚を祖1 白★1（0.03）で持つ（相性値0）。テスト直線（親1 白★2）は点数に入らない
+            expected = 120 * (1 - (1 - 0.03) ** 2)
+            self.assertAlmostEqual(gains["my.csv:me-1"], expected)
+
+
+# 金と下位の白（umasim の skill_data と同じく、同じ group で ◎＝末尾1・○＝末尾2・金＝末尾1 か 4）
+GOLD_SKILLS = [
+    {"id": "900331", "name": "テスト金", "rarity": "rare", "group": 90033},
+    {"id": "900332", "name": "テスト末脚", "rarity": "normal", "group": 90033},
+    {"id": "900011", "name": "テスト直線◎", "rarity": "normal", "group": 90001},
+    {"id": "900012", "name": "テスト直線", "rarity": "normal", "group": 90001},
+    {"id": "900014", "name": "テスト直線の鬼", "rarity": "rare", "group": 90001},
+    {"id": "900051", "name": "テスト下位なし金", "rarity": "rare", "group": 90005},
+]
+GOLD_CARDS = [
+    {"id": 31001, "name": "[試験服]金カード", "type": "スピード", "rarity_label": "SSR",
+     "levels": [{"limit_break": 4, "hint_skills": ["テスト金"]}]},
+    {"id": 31002, "name": "[試験服]金と下位カード", "type": "賢さ", "rarity_label": "SSR",
+     "levels": [{"limit_break": 4, "hint_skills": ["テスト金", "テスト末脚"]}]},
+    {"id": 31003, "name": "[試験服]鬼カード", "type": "根性", "rarity_label": "SSR",
+     "levels": [{"limit_break": 4, "hint_skills": ["テスト直線の鬼", "テスト下位なし金"]}]},
+]
+
+
+class GoldLowerCardTest(unittest.TestCase):
+    """サポカ提案: 金のヒントは直接の下位の白として数える。金の行は因子の点数にしない（2026-12-17）。"""
+
+    def test_gold_lower_map(self):
+        lower = factor_plan.gold_lower_map(GOLD_SKILLS)
+        # ◎ があれば ◎（id がいちばん小さい白）、下位の白が無い金は入れない
+        self.assertEqual(lower, {"テスト金": "テスト末脚", "テスト直線の鬼": "テスト直線◎"})
+
+    def _run(self, extra):
+        with tempfile.TemporaryDirectory() as root:
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト末脚,120,見る用さんのシート（技能試験）,\n"
+                        "テスト金,500,見る用さんのシート（技能試験）,\n"
+                        "テスト直線,95,見る用さんのシート（技能試験）,○\n")
+            config = dict({"requirements": "exam.csv", "today": "2026-12-17"}, **extra)
+            return factor_plan.run(config, root, cards=GOLD_CARDS, skills=GOLD_SKILLS)
+
+    def test_exam_card_suggestion(self):
+        result = self._run({})
+        # 金の行は継承できないので点数にしない。前提の編成で取れる行（○）も外す
+        self.assertEqual([r["skill"] for r in result["requirements"]], ["テスト末脚"])
+        skipped = {s["skill"]: s["reason"] for s in result["skipped"]}
+        self.assertEqual(skipped["テスト金"], factor_plan.GOLD_REASON)
+        cards = {c["name"]: c for c in result["scenarios"][0]["cards"]}
+        # 親なしなので P_miss = 1。金カードは下位「テスト末脚」の分（120）
+        self.assertAlmostEqual(cards["[試験服]金カード"]["score"], 120)
+        self.assertEqual(cards["[試験服]金カード"]["matched"][0]["via"], "テスト金")
+        # 金と下位を両方持つカードは1回だけ数え、下位そのものを残す
+        both = cards["[試験服]金と下位カード"]
+        self.assertAlmostEqual(both["score"], 120)
+        self.assertEqual([(m["skill"], m["via"]) for m in both["matched"]], [("テスト末脚", "")])
+        # 鬼カードの下位（テスト直線◎）は要件に無いので並ばない
+        self.assertNotIn("[試験服]鬼カード", cards)
+        md = factor_plan.render_markdown(result, {})
+        self.assertIn("テスト金→テスト末脚（120）", md)
+
+    def test_weight_and_type_filter(self):
+        result = self._run({"gold_lower_weight": 2, "card_types": ["スピード"]})
+        cards = result["scenarios"][0]["cards"]
+        # タイプで絞ると、スピードの金カードだけ。重み 2 で 240
+        self.assertEqual([c["name"] for c in cards], ["[試験服]金カード"])
+        self.assertAlmostEqual(cards[0]["score"], 240)
+
+
+class StarScoreTest(unittest.TestCase):
+    """因子（個体）の点数 = Σ 点数 × ★（ユーザーの因子 Bot と同じ式。2026-12-17）。"""
+
+    def test_star_scores(self):
+        inventory = INVENTORY + "me-3,テストウマO,本人,,シナリオ,テストシナリオ,3,自分,,,,2026-12-03,,\n"
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(inventory)
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト直線,120,見る用さんのシート（技能試験）,\n"
+                        "テスト末脚,80,見る用さんのシート（技能試験）,\n"
+                        "テスト固有,500,見る用さんのシート（技能試験）,\n"
+                        "テスト新スキル,60,見る用さんのシート（技能試験）,○\n"
+                        "テストシナリオ,288,見る用さんのシート（技能試験）,\n")
+            config = {"requirements": "exam.csv", "inventory": ["inventory/my.csv"], "suggest_cards": False,
+                      "today": "2026-12-17"}
+            result = factor_plan.run(config, root, cards=[])
+            scores = {r["candidate"]["key"]: r for r in result["star_scores"]}
+            # me-1: 本人 テスト直線★2（240）＋祖 テスト末脚★1（80）。祖の緑（テスト固有）は数えない
+            self.assertAlmostEqual(scores["my.csv:me-1"]["score"], 320)
+            self.assertAlmostEqual(scores["my.csv:me-1"]["own_score"], 240)
+            # me-2: 前提の編成で取れる（○）テスト新スキルは点数にしない
+            self.assertAlmostEqual(scores["my.csv:me-2"]["score"], 0)
+            # me-3: シナリオ因子の★3は4として数える（288 × 4）
+            self.assertAlmostEqual(scores["my.csv:me-3"]["score"], 1152)
+            self.assertEqual(result["star_scores"][0]["candidate"]["key"], "my.csv:me-3")
+            md = factor_plan.render_markdown(result, config)
+            self.assertIn("因子（個体）の点数（★で数える）", md)
+            base = os.path.join(root, "out")
+            factor_plan.write_outputs(result, base)
+            with io.open(base + ".因子の点数.csv", encoding="utf-8") as f:
+                self.assertIn("本人 テストシナリオ★3=1152", f.read())
+
+
+class ScenarioRowTest(unittest.TestCase):
+    """CSV の「シナリオ因子」の行は、名前ごとの行が無いシナリオ因子の点数になる（2026-12-17 ユーザー「288 で数える」）。"""
+
+    def test_scenario_row(self):
+        inventory = INVENTORY + ("me-3,テストウマO,本人,,シナリオ,テスト別シナリオ,3,自分,,,,2026-12-03,,\n"
+                                 "me-3,テストウマO,親1,テストウマX,シナリオ,テスト別シナリオ,1,自分,,,,2026-12-03,,\n")
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(inventory)
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト直線,120,見る用さんのシート（技能試験）,\n"
+                        "シナリオ因子,288,因子 Bot の表と同じ（2026-12-17 ユーザー決定）,\n")
+            config = {"requirements": "exam.csv", "inventory": ["inventory/my.csv"], "suggest_cards": False,
+                      "today": "2026-12-17"}
+            result = factor_plan.run(config, root, cards=[])
+            # 「シナリオ因子」の行は要件（継承率の表）には入らない
+            self.assertEqual([r["skill"] for r in result["requirements"]], ["テスト直線"])
+            scores = {r["candidate"]["key"]: r for r in result["star_scores"]}
+            # 本人★3 → 288 × 4、祖★1 → 288 × 1
+            self.assertAlmostEqual(scores["my.csv:me-3"]["score"], 288 * 5)
+            self.assertAlmostEqual(scores["my.csv:me-3"]["own_score"], 288 * 4)
+            self.assertIn("シナリオ因子は 288 点", factor_plan.render_markdown(result, config))

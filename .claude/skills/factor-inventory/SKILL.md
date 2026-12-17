@@ -1,6 +1,6 @@
 ---
 name: factor-inventory
-description: 因子の在庫を作る・増やす。入口は (a) ゲーム画面のスクショ（自分の因子画面、ゲーム内で開いたフレンドの親の画面、X の投稿に付いたゲーム画面の画像）を Claude が読む、(b) へろへろさんの因子情報抽出システム（OCR）の2列（スキル名・★）を貼ってもらう、(c) UMACAPTURE が書き出した CSV・JSON、(d) 人が書いたテキスト（フレンド ID・確認日・因子など）、(e) ウマ娘DB・chronogenesis.net で本人が検索した結果の画面のスクショ。サイトを Claude が開くことはしない。docs/share/inventory-format.md の形式にそろえて inventory/my-inventory.csv に追記する。「因子を在庫に入れて」「この因子を登録」「スクショの因子を読んで」「ウマ娘DB のスクショ」「chronogenesis のスクショ」「OCR の結果を取り込んで」「UMACAPTURE の CSV」「借りられる親をメモしたい」と言われたら使う。チャンミ・LoH・技能試験の 4 段階目。
+description: 因子の在庫を作る・増やす。入口は (a) ゲーム画面のスクショ（自分の因子画面、ゲーム内で開いたフレンドの親の画面、X の投稿に付いたゲーム画面の画像）を Claude が読む、(b) へろへろさんの因子情報抽出システム（OCR）の2列（スキル名・★）を貼ってもらう、(c) UMACAPTURE が書き出した CSV・JSON、(d) 人が書いたテキスト（フレンド ID・確認日・因子など）、(e) ウマ娘DB・chronogenesis.net で本人が検索した結果の画面のスクショ。サイトを Claude が開くことはしない。docs/share/inventory-format.md の形式にそろえて inventory/my-inventory.csv に追記する。「因子を在庫に入れて」「この因子を登録」「スクショの因子を読んで」「ウマ娘DB のスクショ」「chronogenesis のスクショ」「OCR の結果を取り込んで」「UMACAPTURE の CSV」「借りられる親をメモしたい」と言われたら使う。チャンミ・LoH の 4 段階目、技能試験の段階2。
 ---
 
 # 因子の在庫を作る

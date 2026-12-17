@@ -1,6 +1,6 @@
 ---
 name: server-share
-description: 因子の在庫を Discord サーバーと共有する。(a) 自分の在庫（inventory/my-inventory.csv）から共有したい行を選んで inventory/share-<日付>.csv に書き出し、フォーラムの自分のスレッドに添付する手順を案内する。(b) サーバーの共有の在庫（人が Discord から保存した CSV）を inventory/server/ に置いてもらい、形式を確かめて読み込めるようにする（形式が違う行は直すか外す）。「在庫を共有したい」「Discord に因子を出したい」「共有用の CSV」「サーバーの在庫を取り込んで」「みんなの在庫を読んで」と言われたら使う。チャンミ・LoH・技能試験の 4 段階目。
+description: 因子の在庫を Discord サーバーと共有する。(a) 自分の在庫（inventory/my-inventory.csv）から共有したい行を選んで inventory/share-<日付>.csv に書き出し、フォーラムの自分のスレッドに添付する手順を案内する。(b) サーバーの共有の在庫（人が Discord から保存した CSV）を inventory/server/ に置いてもらい、形式を確かめて読み込めるようにする（形式が違う行は直すか外す）。「在庫を共有したい」「Discord に因子を出したい」「共有用の CSV」「サーバーの在庫を取り込んで」「みんなの在庫を読んで」と言われたら使う。チャンミ・LoH の 4 段階目、技能試験の段階2。
 ---
 
 # 因子の在庫を共有する・取り込む
