@@ -2,7 +2,7 @@
 
 元: umasim（mee1080、https://github.com/mee1080/umasim）のコミット `38c8759a5d4a24f9485d6c36d15eb5edbf7b66bc`
 変更した人: osuyomi-commits
-変更した日: 2026-12-11（表示の追加と README・この一覧・発動位置の道具 skill_activation_positions は 2026-12-13、スタミナの計算 check_stamina と、そのために変えた所は 2026-12-14、その分布のグラフは 2026-12-15、スタートのスキルの条件の確かめは 2026-12-17）
+変更した日: 2026-12-11（表示の追加と README・この一覧・発動位置の道具 skill_activation_positions は 2026-12-13、スタミナの計算 check_stamina と、そのために変えた所は 2026-12-14、その分布のグラフは 2026-12-15、スタートのスキルの条件の確かめ・measure_skill_strength の相手のデバフ・measure_skill_strength と skill_activation_positions のスパートの選び方・legacy_check.py の元のコードの取り方は 2026-12-17）
 置き場所: https://github.com/osuyomi-commits/fpf-uma-tool-collection の `engine/umasim`（2026-12-15 から）。道具の組み立てに要る部分（`utility`・`race`・`mcp`・`tools` と Gradle の設定・README・LICENSE・この一覧）だけを入れています。元の umasim のほかの部品（育成・Web 版・GUI など）と `data/` は入れていません
 
 新しい設定を何も指定しないときは、次の2か所を除いて、レースの計算が元の umasim と同じ動きになるように作っています（確かめる道具は `tools/legacy_check.py`）。
@@ -14,7 +14,15 @@
 - **わざと変えた所（いつも効く。2026-12-17）**: スタートのスキル（出遅れの倍率・加算を持つもの）も、発動条件を満たすときだけ効かせます（`RaceCalculator.kt` の `triggerStartSkills`）。
   - 元は条件を確かめずに、出遅れの変化とスタートでの発動を入れていました。たとえば荒磯好みの黄金船（条件は稍重・重・不良）が、良バ場でもスピード・パワーは上がらないのに出遅れ +0.1 秒だけ入り、発動にも数えられていました。
   - 確かめ方はパッシブと同じ（`skill.check`）です。今のデータで変わるのは、荒磯好みの黄金船（良バ場）と巧妙なるギャンビット（2000〜2500m の芝でないとき。後の速度の効果も発動しなくなる）だけです。条件を満たすときは元と同じです。
+  - 巧妙なるギャンビットの2つ目の効果（目標速度）は、データでは「1つ目が発動したこと」が条件なので、範囲外では2つ目も出なくなります。ゲームでも同じかは未確認です。
   - `tools/legacy_check.py` は、元のコードの写しにも同じ確かめを入れてから比べます。
+
+道具の既定でわざと変えた所（レースの計算そのものは変えません。`RaceSetting` の `dropSlowSpurtCandidates` の既定は元と同じ false のままなので、`tools/legacy_check.py` の照合には影響しません）:
+
+- **`measure_skill_strength` と `skill_activation_positions`（2026-12-17）**: 体力が少し足りない回に終盤のスパートをしない元の不具合を、既定で外して測ります（`dropSlowSpurtCandidates = true`）。`check_stamina` が 2026-12-15 から既定で外しているのと同じです。
+  - 入力の `original_spurt_choice: true` で、元の umasim と同じスパートの選び方に戻ります（`check_stamina` と同じ名前・同じ意味）。結果の `conditions` に `original_spurt_choice` を書きます。
+  - 結果が変わるのは、体力が足りない回があるときだけです。体力が足りている条件では、前と同じです。体力が足りない条件（スタミナを低く・デバフありなど）では、回復スキルの点数のぶれが小さくなります（中山 芝2500m・差し・スタミナ1100・デバフ12% で、円弧のマエストロが −0.91 ± 0.51 秒から +1.48 ± 0.36 秒）。
+  - 対照のレースと測るスキルを足したレースの両方に同じ設定がかかります（`MeasureSpec.baseSetting`）。
 
 ## 変えたファイル
 
@@ -41,22 +49,22 @@
 | `CHANGES.md` | この一覧 |
 | `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/localMain.kt` | 手元のデータで動く起動口（stdio / sse / measure / green / positions / stamina） |
 | `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/tools/listGreenSpeedSkills.kt` | MCP の道具 list_green_speed_skills |
-| `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/tools/measureSkillStrength.kt` | MCP の道具 measure_skill_strength |
-| `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/tools/checkStamina.kt` | MCP の道具 check_stamina（2026-12-14） |
+| `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/tools/measureSkillStrength.kt` | MCP の道具 measure_skill_strength（2026-12-17: 相手のデバフ `debuffs`・`debuff_percents` を入力に足した。スパートの選び方 `original_spurt_choice` の説明を足した。skill_activation_positions・check_stamina と共有の `raceConditionProperties` にある） |
+| `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/tools/checkStamina.kt` | MCP の道具 check_stamina（2026-12-14。2026-12-17: `original_spurt_choice` の説明は自分で持つので、共有の説明を足さない指定を付けた） |
 | `mcp/src/main/resources/stamina-chart.html` | check_stamina の分布のグラフのひな形（2026-12-15） |
 | `mcp/src/main/kotlin/io/github/mee1080/umasim/mcp/tools/skillActivationPositions.kt` | MCP の道具 skill_activation_positions（2026-12-13） |
 | `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/calc2/RaceRandom.kt` | 乱数の出どころ |
 | `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/GreenSpeedSkills.kt` | 最初から持たせる緑スキルの候補 |
-| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillStrengthInput.kt` | スキルの強さの測定の入力（2026-12-13: 分位・種の数の既定を渡せるようにした。2026-12-14: 読み取りの部品を check_stamina でも使えるようにした） |
-| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillStrengthMeasurer.kt` | スキルの強さの測定 |
-| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillActivationPositions.kt` | スキルの発動位置・位置ごとの強さ・加速している間の目安（2026-12-13） |
+| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillStrengthInput.kt` | スキルの強さの測定の入力（2026-12-13: 分位・種の数の既定を渡せるようにした。2026-12-14: 読み取りの部品を check_stamina でも使えるようにした。2026-12-17: 相手のデバフ `debuffs`・`debuff_percents` を、check_stamina と同じ形・同じ意味で読むようにした（`debuff_percents` は1つだけ。対照と測るスキルの両方のレースで受ける。指定しなければ前と同じ）。同じ日、スパートの選び方 `original_spurt_choice`（省略時は false＝元の不具合を外す）も読むようにした（check_stamina と共有。`baseSetting` が `dropSlowSpurtCandidates` に入れる）） |
+| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillStrengthMeasurer.kt` | スキルの強さの測定（2026-12-17: 相手のデバフを指定したときだけ、条件の JSON に書く。スパートの選び方 `original_spurt_choice` はいつも書く） |
+| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillActivationPositions.kt` | スキルの発動位置・位置ごとの強さ・加速している間の目安（2026-12-13）。2026-12-17: 相手のデバフ（`debuffs`・`debuff_percents`）はこの道具では受けず、エラーにする。スパートの選び方 `original_spurt_choice` は measure_skill_strength と同じに受ける |
 | `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/SkillActivationPositionsJson.kt` | その結果の JSON（2026-12-13） |
-| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/StaminaCheck.kt` | スタミナの計算（同じ乱数で体力が減らないレースと比べた遅れとその分布、最大スパート率・完走率。相手のスタミナデバフの合計 % の想定も入れられる。2026-12-14）。2026-12-15: 体力が少し足りない回にスパートしない元の不具合を、既定で外す（`dropSlowSpurtCandidates` を使う。入力の `original_spurt_choice` で元に戻せる） |
+| `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/StaminaCheck.kt` | スタミナの計算（同じ乱数で体力が減らないレースと比べた遅れとその分布、最大スパート率・完走率。相手のスタミナデバフの合計 % の想定も入れられる。2026-12-14）。2026-12-15: 体力が少し足りない回にスパートしない元の不具合を、既定で外す（`dropSlowSpurtCandidates` を使う。入力の `original_spurt_choice` で元に戻せる）。2026-12-17: デバフの読み取りと `original_spurt_choice` の読み取りを measure_skill_strength と共有した（check_stamina の入力と結果は前と同じ） |
 | `race/src/commonMain/kotlin/io/github/mee1080/umasim/race/strength/StaminaCheckJson.kt` | その結果の JSON と CSV（2026-12-14） |
 | `race/src/commonTest/kotlin/io/github/mee1080/umasim/race/calc2/RaceRandomTest.kt` | テスト |
 | `race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/calc2/StartSkillConditionTest.kt` | テスト（2026-12-17: スタートのスキルの条件の確かめ） |
 | `race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/strength/GreenSpeedSkillsTest.kt` | テスト |
-| `race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/strength/SkillStrengthTest.kt` | テスト |
+| `race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/strength/SkillStrengthTest.kt` | テスト（2026-12-17: 相手のデバフ、スパートの選び方） |
 | `race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/strength/SkillActivationPositionsTest.kt` | テスト（2026-12-13） |
 | `race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/strength/StaminaCheckTest.kt` | テスト（2026-12-14） |
-| `tools/legacy_check.py` | 既定の動きが元の umasim と同じかを確かめる道具（2026-12-14: 位置取り争いの長さの係数を写しにも掛けるようにし、脚質適性 A 以外の逃げも比べるようにした。2026-12-17: スタートのスキルの条件の確かめを写しにも入れるようにした） |
+| `tools/legacy_check.py` | 既定の動きが元の umasim と同じかを確かめる道具（2026-12-14: 位置取り争いの長さの係数を写しにも掛けるようにし、脚質適性 A 以外の逃げも比べるようにした。2026-12-17: スタートのスキルの条件の確かめを写しにも入れるようにした。また、元のコードを `--upstream` で渡したフォルダ（無ければ `build/legacy-upstream`）へ取ってくるようにした。このリポジトリには upstream のコミットが無いため） |

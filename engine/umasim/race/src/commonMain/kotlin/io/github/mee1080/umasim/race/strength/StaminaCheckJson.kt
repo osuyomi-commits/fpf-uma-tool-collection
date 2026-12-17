@@ -49,8 +49,7 @@ fun StaminaSpec.conditionsJson(threads: Int): JsonObject = buildJsonObject {
     putJsonObject("debuffs") { debuffs.forEach { (type, value) -> put(type.label, value) } }
     putJsonArray("debuff_percents") { debuffPercents.forEach { add(it) } }
     put("time_metric", "raceTime（助走を含むゴールタイム。元の画面の「平均タイム」と同じ）")
-    // 【派生版で追加】スパートの選び方（元の不具合を外したか）
-    put("original_spurt_choice", originalSpurtChoice)
+    // スパートの選び方（original_spurt_choice）は measure.conditionsJson が書く
 }
 
 /** 見込み（JSON） */

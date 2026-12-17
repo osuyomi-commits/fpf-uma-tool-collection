@@ -56,6 +56,8 @@ import kotlin.time.TimeSource
  *   - 止められない乱数（ゲート・追い比べ・位置取り調整・リード確保・近似条件など）は、種の組 s=0..S-1 で平均する。
  *     組 s・分位 i の種は mixSeed(mixSeed(seed, s), i)（位置が決まっているスキルの j 回目は i=-1-j）。分位ごとに種も変えるので、
  *     組の平均には Q 回分の乱数が入る。
+ *   - 【派生版で追加】相手のデバフ（debuffs・debuff_percents）は、対照とスキルありの両方で受ける。受ける位置は用途ごとの乱数
+ *     （"debuff"・"staminaDrain"）で決まるので、同じ種なら両方で同じ位置になり、ほかの用途の乱数の並びもずれない（check_stamina と同じ考え方）。
  *   - 平均 = 組ごとの平均（分位で平均、発動しなかった分位は差 0 のまま入れる）の平均。
  *     CI95 = t(0.975, S-1) × 組ごとの平均の標準偏差 / √S。S=1 では出さない。
  */
@@ -295,7 +297,12 @@ fun MeasureSpec.conditionsJson(threads: Int): JsonObject = buildJsonObject {
     put("fixed_position_runs", fixedRuns)
     put("seed", baseSeed)
     put("hp_consumption", hpConsumption)
+    // 【派生版で追加】相手のデバフ。指定したときだけ書く（指定しなければ出力は前と同じ）
+    if (debuffs.isNotEmpty()) putJsonObject("debuffs") { debuffs.forEach { (type, count) -> put(type.label, count) } }
+    if (debuffPercent > 0.0) putJsonArray("debuff_percents") { add(debuffPercent) }
     put("skill_activate_adjustment", skillActivateAdjustment.name)
+    // 【派生版で追加】スパートの選び方（元の不具合を外したか。check_stamina と同じ形）。省略時は false＝外している
+    put("original_spurt_choice", originalSpurtChoice)
     putJsonObject("position_keep") {
         put("mode", positionKeep.mode.name)
         positionKeep.rate?.let { put("rate", it) }

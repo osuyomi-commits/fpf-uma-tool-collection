@@ -268,7 +268,9 @@ def acquired_skills(parsed):
 
 
 def summarize(parsed):
-    """件数と、取得にした行の requiredSp の足し算（画面の総 SP とは別物）を返す。"""
+    """件数と、取得にした行の requiredSp の足し算（画面の総 SP とは別物）を返す。
+    ◎ の行の requiredSp は下位の ○ を含むので、◎ と ○ を両方取得にすると ○ が二重に入る（下のバーは ○ を数えない）。
+    """
     acq = acquired_skills(parsed)
     return {
         "skills_total": len(parsed["skills"]),

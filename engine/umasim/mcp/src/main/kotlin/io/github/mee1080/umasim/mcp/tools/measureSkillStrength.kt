@@ -21,6 +21,7 @@ package io.github.mee1080.umasim.mcp.tools
 import io.github.mee1080.umasim.mcp.DataInfo
 import io.github.mee1080.umasim.mcp.errorResult
 import io.github.mee1080.umasim.mcp.textResult
+import io.github.mee1080.umasim.race.calc2.DebuffType
 import io.github.mee1080.umasim.race.data.Condition
 import io.github.mee1080.umasim.race.data.CourseCondition
 import io.github.mee1080.umasim.race.data.PositionKeepMode
@@ -28,6 +29,7 @@ import io.github.mee1080.umasim.race.strength.DEFAULT_BASE_SEED
 import io.github.mee1080.umasim.race.strength.DEFAULT_QUANTILES
 import io.github.mee1080.umasim.race.strength.DEFAULT_SEEDS
 import io.github.mee1080.umasim.race.strength.InputException
+import io.github.mee1080.umasim.race.strength.MAX_DEBUFF_COUNT
 import io.github.mee1080.umasim.race.strength.MeasureOutcome
 import io.github.mee1080.umasim.race.strength.conditionsJson
 import io.github.mee1080.umasim.race.strength.estimateMeasure
@@ -139,9 +141,14 @@ internal fun JsonObjectBuilder.positionKeepSchema(required: Boolean) {
 
 /**
  * 【派生版で変更】種・体力・乱数の止め方・ポジションキープ・確率・並列の数の JSON スキーマ（skill_activation_positions・check_stamina と共通。中身は前と同じ）。
- * 体力を減らすかを選べない道具（check_stamina）は [withHpConsumption] を false にする
+ * 体力を減らすかを選べない道具（check_stamina）は [withHpConsumption] を false にする。
+ * 2026-12-17: スパートの選び方（original_spurt_choice）を足した。check_stamina は自分の説明を持つので [withSpurtChoice] を false にする
  */
-internal fun JsonObjectBuilder.raceConditionProperties(defaultThreadCount: Int, withHpConsumption: Boolean = true) {
+internal fun JsonObjectBuilder.raceConditionProperties(
+    defaultThreadCount: Int,
+    withHpConsumption: Boolean = true,
+    withSpurtChoice: Boolean = true,
+) {
     putJsonObject("seed") { put("type", "integer"); put("description", "種（省略時は $DEFAULT_BASE_SEED）。同じ入力・同じ種なら同じ結果") }
     if (withHpConsumption) putJsonObject("hp_consumption") {
         put("type", "boolean")
@@ -150,6 +157,16 @@ internal fun JsonObjectBuilder.raceConditionProperties(defaultThreadCount: Int, 
     putJsonObject("skill_activate_adjustment") {
         put("type", "string")
         put("description", "upstream のスキル発動の調整（省略時は ALL=全乱数固定: 賢さの発動抽選・出遅れ・掛かり・下り坂モード・区間の速度の乱数などを止める）。YES=確定発動 / NONE=無")
+    }
+    // 【派生版で追加】スパートの選び方（check_stamina と同じ名前・同じ意味。省略時は元の不具合を外す）
+    if (withSpurtChoice) putJsonObject("original_spurt_choice") {
+        put("type", "boolean")
+        put(
+            "description",
+            "ふだんは使わない（省略時は false）。省略時は、体力が少し足りない回に終盤のスパートをしない元の umasim の不具合を外して測る" +
+                    "（対照と測るスキルの両方に同じ設定）。true にすると元の umasim と同じスパートの選び方になり、体力が足りない回は" +
+                    "回復スキルの点数が大きくぶれる。元の画面の結果と比べるときだけ使う。結果の conditions に書く"
+        )
     }
     putJsonObject("position_keep") { positionKeepSchema(required = true) }
     putJsonObject("system") {
@@ -214,6 +231,27 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
                     put("description", "位置が決まっているスキル（分位で回さないもの）を1組で何回、別の種で走らせるか（省略時は 1）。増やすと CI95 が狭くなる")
                 }
                 raceConditionProperties(defaultThreadCount)
+                // 【派生版で追加】相手のデバフ（check_stamina の debuffs・debuff_percents と同じ形・同じ意味。debuff_percents はここでは1つだけ）
+                putJsonObject("debuffs") {
+                    put("type", "object")
+                    put(
+                        "description",
+                        "受けるデバフの数（省略時はなし。例 {\"スタミナイーター\": 2}。check_stamina の debuffs と同じ）。1種類 0〜$MAX_DEBUFF_COUNT。" +
+                                "対照と測るスキルの両方のレースで受ける。hp_consumption が false では効かないのでエラー。" +
+                                "種類は元の umasim にあるものだけで、距離が合わないものはエラー: ${DebuffType.entries.joinToString("/") { it.label }}"
+                    )
+                }
+                putJsonObject("debuff_percents") {
+                    put("type", "array")
+                    put(
+                        "description",
+                        "相手のスタミナデバフの合計の想定（最大持久力に対する %、0〜100。例 [6]。check_stamina の debuff_percents と同じ意味）。" +
+                                "この道具では1つだけ（いくつかの想定を比べるときは想定ごとに呼び分ける）。省略時は [0]（受けない）。" +
+                                "中盤のどこか1か所でまとめて受け、対照と測るスキルの両方のレースで同じ位置で受ける。何 % と想定するかは利用者に聞く。" +
+                                "hp_consumption が false では効かないのでエラー。debuffs と両方書くと両方受ける"
+                    )
+                    putJsonObject("items") { put("type", "number") }
+                }
                 putJsonObject("estimate_only") {
                     put("type", "boolean")
                     put("description", "true ならレースを回さず、スキル数×Q×S のレース数の見込み（と1レースの時間の目安から出した時間）だけを返す")

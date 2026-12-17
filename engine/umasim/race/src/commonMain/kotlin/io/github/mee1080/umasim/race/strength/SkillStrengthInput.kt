@@ -18,6 +18,7 @@
 // 【派生版で追加】スキルの強さの測定・シミュレーションの入力（JSON）を読む。
 package io.github.mee1080.umasim.race.strength
 
+import io.github.mee1080.umasim.race.calc2.DebuffType
 import io.github.mee1080.umasim.race.calc2.RaceSetting
 import io.github.mee1080.umasim.race.calc2.SystemSetting
 import io.github.mee1080.umasim.race.calc2.Track
@@ -102,6 +103,16 @@ data class MeasureSpec(
     val system: SystemSetting,
     val threads: Int?,
     val estimateOnly: Boolean,
+    // 【派生版で追加】相手から受けるデバフの数（check_stamina の debuffs と同じ形・同じ意味。0 のものは入れない）。
+    // 対照と対象の両方のレースで受ける。既定の空なら前と同じ
+    val debuffs: Map<DebuffType, Int> = emptyMap(),
+    // 【派生版で追加】相手のスタミナデバフの合計の想定（最大持久力に対する %。check_stamina の debuff_percents の1つ分）。
+    // 中盤のどこか1か所でまとめて受ける。既定の 0 なら前と同じ（乱数も引かない）
+    val debuffPercent: Double = 0.0,
+    // 【派生版で追加】元の umasim と同じスパートの選び方にするか（check_stamina の original_spurt_choice と同じ意味）。
+    // 既定の false では、体力が少し足りない回に「スパートしない候補」が誤って最速と計算されて選ばれる元の不具合を外す
+    // （RaceSetting.dropSlowSpurtCandidates = true）。対照と対象の両方のレースに同じ設定がかかる
+    val originalSpurtChoice: Boolean = false,
 ) {
     /** 対照だけの設定（activationRate はレースごとに入れる） */
     fun baseSetting(skills: List<SkillData>): RaceSetting {
@@ -113,6 +124,12 @@ data class MeasureSpec(
             positionKeepRate = positionKeep.rate ?: RaceSetting().positionKeepRate,
             virtualLeader = positionKeep.virtualLeader ?: UmaStatus(),
             noHpConsumption = !hpConsumption,
+            // 【派生版で追加】デバフ。check_stamina と同じく、元の既定（全部 0）に足す。指定が無ければ元の既定そのまま
+            debuffCounts = RaceSetting().debuffCounts + debuffs,
+            // 【派生版で追加】合計 % のスタミナデバフ。0 なら元どおり
+            staminaDrainPercent = debuffPercent,
+            // 【派生版で追加】スパートの選び方（元の不具合を外すか）。original_spurt_choice=true なら元と同じ
+            dropSlowSpurtCandidates = !originalSpurtChoice,
         )
     }
 
@@ -491,6 +508,13 @@ fun parseMeasureRequest(
     val positionKeep = parsePositionKeep(root, required = true)!!
     val threads = root.optInt("threads", "スレッド数")
     if (threads != null && threads !in 1..256) throw InputException("スレッド数（threads）は 1〜256 で指定してください")
+    // 【派生版で追加】相手のデバフ（check_stamina と同じ読み取り。debuff_percents はここでは1つだけ）
+    val debuffs = parseDebuffs(root, course.detail.distanceType)
+    val debuffPercent = parseDebuffPercents(root, 1).single()
+    if (!hpConsumption && (debuffs.isNotEmpty() || debuffPercent > 0.0)) {
+        // 体力が減らないと、デバフを受けても何も変わらない（書いても効かないことを黙っておかない）
+        throw InputException("hp_consumption が false では、デバフ（debuffs・debuff_percents）は効きません。デバフを入れるときは hp_consumption を true にしてください")
+    }
     return MeasureSpec(
         course = course,
         uma = uma,
@@ -508,5 +532,15 @@ fun parseMeasureRequest(
         system = parseSystemSetting(root),
         threads = threads,
         estimateOnly = root.optBoolean("estimate_only", "見込みだけ返すか") ?: false,
+        debuffs = debuffs,
+        debuffPercent = debuffPercent,
+        originalSpurtChoice = parseOriginalSpurtChoice(root),
     )
+}
+
+/** 【派生版で追加】元の umasim と同じスパートの選び方にするか（original_spurt_choice）。省略時は false（元の不具合を外す） */
+internal fun parseOriginalSpurtChoice(root: JsonObject): Boolean {
+    val element = root.opt("original_spurt_choice") ?: return false
+    return element.asPrimitive("元と同じスパートの選び方にするか（original_spurt_choice）").content.toBooleanStrictOrNull()
+        ?: throw InputException("original_spurt_choice は true か false で指定してください: $element")
 }

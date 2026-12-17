@@ -14,11 +14,22 @@ race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/legacy/ へ別パッケー
 スタートのスキル（出遅れの倍率・加算を持つもの）は、派生版で発動条件を確かめるように変えた（2026-12-17。triggerStartSkills）。
 写しの側の同じ所にも同じ変更を入れてから比べるので、この2点は「元と同じ」の確かめに入らず、ほかの部分が同じことを確かめる。
 
+【派生版で変更】元のコードの取り方（2026-12-17）:
+このリポジトリには upstream のコミットが入っていないので、元のコードは使う人の PC に別に取ってくる。
+  - --upstream <フォルダ> で、元の umasim（https://github.com/mee1080/umasim）の git のクローンを渡す。
+    コミット 38c8759 が無ければ git fetch する。中身は git show で読むので、そのクローンの作業ツリーは書き換えない。
+    git でないフォルダ（GitHub の zip を広げたものなど）を渡したときは、それが 38c8759 の中身だとみなして、そのまま読む。
+  - --upstream を書かないときは build/legacy-upstream を使う。無ければ、そこへ git clone して git checkout 38c8759 する
+    （build/ は .gitignore で外してあるので、配布リポジトリには入らない）。
+  - テストが読む data/skill_data.txt が無ければ、元のコードの同じコミットのものを data/ へ写す。
+
 使い方（engine/umasim で）:
-  python tools/legacy_check.py            # 写しとテストを作る
+  python tools/legacy_check.py                         # 元のコードを取ってきて（無ければ）、写しとテストを作る
+  python tools/legacy_check.py --upstream C:/work/umasim   # 手元のクローンを使う
   ./gradlew :race:jvmTest --tests "*LegacyCompareTest*"
-  python tools/legacy_check.py --clean    # 写しとテストを消す
+  python tools/legacy_check.py --clean                 # 写しとテストを消す（取ってきた元のコードは残す）
 """
+import argparse
 import io
 import os
 import re
@@ -31,6 +42,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = "race/src/commonMain/kotlin/io/github/mee1080/umasim/race/"
 OUT = os.path.join(ROOT, "race/src/jvmTest/kotlin/io/github/mee1080/umasim/race/legacy")
 FILES = ["calc2/RaceCalculator.kt", "calc2/RaceState.kt", "calc2/SkillChecker.kt", "data2/SkillData.kt"]
+# 【派生版で追加】元の umasim の取り先と、既定の置き場（build/ は .gitignore で外してある）
+UPSTREAM_URL = "https://github.com/mee1080/umasim.git"
+DEFAULT_UPSTREAM = os.path.join(ROOT, "build", "legacy-upstream")
+# テストが読むスキルのデータ（RaceCalculator の写しと新しいコードの両方で同じものを使う）
+SKILL_DATA = os.path.join(ROOT, "data", "skill_data.txt")
 
 # upstream の leadCompetitionTime（位置取り争いの長さ）の式
 LEAD_TIME = "(700.0 * modifiedGuts).pow(0.5) * 0.012"
@@ -38,8 +54,61 @@ LEAD_TIME = "(700.0 * modifiedGuts).pow(0.5) * 0.012"
 START_SKILL_IF = "if (skill.invoke.isStart && !simulation.coolDownMap.containsKey(skill.invoke.coolDownId)) {"
 
 
-def show(path):
-    return subprocess.check_output(["git", "-C", ROOT, "show", COMMIT + ":" + BASE + path]).decode("utf-8")
+def git(*args, **kwargs):
+    """git を呼ぶ（失敗したら CalledProcessError）"""
+    return subprocess.check_output(["git"] + list(args), **kwargs)
+
+
+def is_git_top(path):
+    """[path] が git のクローンのいちばん上か（ほかのリポジトリの中の、git でないフォルダを取り違えないため）"""
+    try:
+        top = git("-C", path, "rev-parse", "--show-toplevel", stderr=subprocess.DEVNULL).decode("utf-8").strip()
+    except (subprocess.CalledProcessError, OSError):
+        return False
+    return os.path.normcase(os.path.abspath(top)) == os.path.normcase(os.path.abspath(path))
+
+
+def has_commit(path):
+    """クローン [path] に元のコミットがあるか"""
+    try:
+        git("-C", path, "cat-file", "-e", COMMIT + "^{commit}", stderr=subprocess.DEVNULL)
+        return True
+    except subprocess.CalledProcessError:
+        return False
+
+
+def prepare_upstream(path):
+    """
+    【派生版で追加】元のコードの読み方を決めて、リポジトリの中のパス → 中身（文字列）を返す関数を返す。
+    無ければ clone して checkout する。git のクローンなら git show で読む（作業ツリーは見ない）
+    """
+    path = os.path.abspath(path)
+    if not os.path.exists(path):
+        print("元の umasim を取ってきます:", UPSTREAM_URL, "->", path, flush=True)
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        subprocess.check_call(["git", "clone", UPSTREAM_URL, path])
+        subprocess.check_call(["git", "-C", path, "checkout", "--detach", COMMIT])
+    if is_git_top(path):
+        if not has_commit(path):
+            print("コミット", COMMIT[:7], "が無いので取ってきます:", path, flush=True)
+            subprocess.check_call(["git", "-C", path, "fetch", UPSTREAM_URL, COMMIT])
+            if not has_commit(path):
+                sys.exit("コミット " + COMMIT + " が " + path + " にありません。元の umasim のクローンを渡してください")
+        print("元のコード: " + path + " のコミット " + COMMIT[:7] + "（git show で読む）")
+        # 改行は LF にそろえる（置き換えの目印が LF で書いてあるため）
+        return lambda rel: git("-C", path, "show", COMMIT + ":" + rel).decode("utf-8").replace("\r\n", "\n")
+    # git でないフォルダは、コミット 38c8759 の中身だとみなして読む（確かめられないので知らせる）
+    if not os.path.isfile(os.path.join(path, BASE, FILES[0])):
+        sys.exit(path + " に元の umasim のコード（" + BASE + FILES[0] + "）がありません")
+    print("元のコード: " + path + "（git ではないので、コミット " + COMMIT[:7] + " の中身だとみなして読む）")
+
+    def read(rel):
+        # zip や autocrlf で CRLF になっていることがあるので、LF にそろえる
+        with io.open(os.path.join(path, rel), encoding="utf-8", newline="") as f:
+            return f.read().replace("\r\n", "\n")
+    return read
 
 
 def convert(text, path):
@@ -193,20 +262,34 @@ object LegacyRandom {
 
 
 def main():
-    if "--clean" in sys.argv:
+    # 【派生版で変更】引数を argparse で読み、元のコードのフォルダ（--upstream）を受け取れるようにした
+    parser = argparse.ArgumentParser(description="既定の動きが元の umasim（" + COMMIT[:7] + "）と同じかを確かめる写しとテストを作る")
+    parser.add_argument("--clean", action="store_true", help="写しとテストを消す（取ってきた元のコードは残す）")
+    parser.add_argument("--upstream", default=DEFAULT_UPSTREAM,
+                        help="元の umasim のクローン（無ければそこへ clone する）。省略時は " + DEFAULT_UPSTREAM)
+    args = parser.parse_args()
+    if args.clean:
         shutil.rmtree(OUT, ignore_errors=True)
         print("消しました:", OUT)
         return
+    show = prepare_upstream(args.upstream)
+    if not os.path.isfile(SKILL_DATA):
+        # テストは data/skill_data.txt を読む。無ければ元のコードの同じコミットのものを写す
+        os.makedirs(os.path.dirname(SKILL_DATA), exist_ok=True)
+        with io.open(SKILL_DATA, "w", encoding="utf-8", newline="") as f:
+            f.write(show("data/skill_data.txt"))
+        print("スキルのデータが無かったので、元のコード " + COMMIT[:7] + " のものを写しました:", SKILL_DATA)
     os.makedirs(os.path.join(OUT, "calc2"), exist_ok=True)
     os.makedirs(os.path.join(OUT, "data2"), exist_ok=True)
     for path in FILES:
         with io.open(os.path.join(OUT, path), "w", encoding="utf-8", newline="\n") as f:
-            f.write(convert(show(path), path))
+            f.write(convert(show(BASE + path), path))
     with io.open(os.path.join(OUT, "LegacyRandom.kt"), "w", encoding="utf-8", newline="\n") as f:
         f.write(HOLDER)
     with io.open(os.path.join(OUT, "LegacyCompareTest.kt"), "w", encoding="utf-8", newline="\n") as f:
         f.write(TEST)
     print("作りました:", OUT)
+    print('次に: ./gradlew :race:jvmTest --tests "*LegacyCompareTest*"　終わったら: python tools/legacy_check.py --clean')
 
 
 if __name__ == "__main__":

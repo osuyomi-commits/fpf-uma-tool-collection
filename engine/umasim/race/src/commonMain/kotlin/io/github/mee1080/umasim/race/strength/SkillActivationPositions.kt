@@ -84,6 +84,10 @@ fun parsePositionRequest(root: JsonObject): PositionSpec {
                     "全スキルをまとめて見るときは measure_skill_strength を使ってください"
         )
     }
+    // 【派生版で追加】相手のデバフは measure_skill_strength だけに足した。この道具では受けない（書いても黙って効かせない）
+    listOf("debuffs", "debuff_percents").firstOrNull { root[it] != null && root[it] != JsonNull }?.let {
+        throw InputException("$it は skill_activation_positions では使えません（measure_skill_strength と check_stamina で使えます）")
+    }
     val measure = parseMeasureRequest(root, DEFAULT_POSITION_QUANTILES, DEFAULT_POSITION_SEEDS)
     if (measure.targets.size > MAX_POSITION_TARGETS) {
         throw InputException("調べるスキル（target_skills）は $MAX_POSITION_TARGETS 本までです: ${measure.targets.size} 本")

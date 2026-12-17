@@ -129,10 +129,12 @@ data class StaminaSpec(
     val debuffPercents: List<Double> = listOf(0.0),
     // 長さを決めた掛かりの状況（掛かりなし・3/6/9/12 秒）も調べるか。既定は調べない（掛かりは賢さの抽選のまま、分布で見る）
     val fixedTemptation: Boolean = false,
-    // 【派生版で追加】元の umasim と同じスパートの選び方にするか。既定の false では、体力が少し足りない回に
-    // 「スパートしない候補」が誤って最速と計算されて選ばれる元の不具合を外す（RaceSetting.dropSlowSpurtCandidates）
-    val originalSpurtChoice: Boolean = false,
 ) {
+    // 【派生版で変更】元の umasim と同じスパートの選び方にするか（original_spurt_choice）は measure_skill_strength と共有になったので、
+    // 入力は measure（MeasureSpec）の側で読む。既定の false では、体力が少し足りない回に「スパートしない候補」が
+    // 誤って最速と計算されて選ばれる元の不具合を外す（RaceSetting.dropSlowSpurtCandidates。baseSetting が入れる）
+    val originalSpurtChoice: Boolean get() = measure.originalSpurtChoice
+
     /** 位置取り争いが起きる作戦か（エンジンの判定と同じ。大逃げは作戦「逃げ」＋スキル） */
     val hasLeadCompetition: Boolean get() = measure.uma.basicRunningStyle == Style.NIGE
 
@@ -157,8 +159,7 @@ data class StaminaSpec(
             fixedTemptation = scenario.temptation,
             staminaDrainPercent = debuffPercent,
             splitRandom = true,
-            // 体力が減らない側もこの設定を copy するので、両側で同じ選び方になる
-            dropSlowSpurtCandidates = !originalSpurtChoice,
+            // スパートの選び方（dropSlowSpurtCandidates）は baseSetting が入れる。体力が減らない側もこの設定を copy するので、両側で同じ選び方になる
         )
     }
 }
@@ -192,7 +193,8 @@ fun parseStaminaRequest(root: JsonObject, defaultCount: Int = DEFAULT_STAMINA_CO
         throw InputException("「$it」という項目はありません。使えるもの: ${supportedKeys.joinToString("・")}")
     }
     val measure = parseMeasureRequest(buildJsonObject {
-        root.forEach { (key, value) -> put(key, value) }
+        // 【派生版で変更】デバフ（debuffs・debuff_percents）はこの道具で読む（measure_skill_strength の読み取りは debuff_percents を1つしか受けないため渡さない）
+        root.forEach { (key, value) -> if (key != "debuffs" && key != "debuff_percents") put(key, value) }
         // 測るスキルは無し（省略すると全スキルを集めてしまうため空にする）
         put("target_skills", JsonArray(emptyList()))
         // measure_skill_strength の既定（ALL）ではなく、元の既定にする
@@ -202,14 +204,11 @@ fun parseStaminaRequest(root: JsonObject, defaultCount: Int = DEFAULT_STAMINA_CO
     })
     val count = root.optInt("count", "回数") ?: defaultCount
     if (count !in 1..MAX_STAMINA_COUNT) throw InputException("回数（count）は 1〜$MAX_STAMINA_COUNT で指定してください")
-    return StaminaSpec(measure, count, parseStaminaValues(root, measure), parseDebuffs(root, measure), parseDebuffPercents(root), parseFixedTemptation(root), parseOriginalSpurtChoice(root))
-}
-
-/** 元の umasim と同じスパートの選び方にするか（original_spurt_choice）。省略時は false（元の不具合を外す） */
-private fun parseOriginalSpurtChoice(root: JsonObject): Boolean {
-    val element = root.opt("original_spurt_choice") ?: return false
-    return element.asPrimitive("元と同じスパートの選び方にするか（original_spurt_choice）").content.toBooleanStrictOrNull()
-        ?: throw InputException("original_spurt_choice は true か false で指定してください: $element")
+    return StaminaSpec(
+        measure, count, parseStaminaValues(root, measure),
+        parseDebuffs(root, measure.course.detail.distanceType), parseDebuffPercents(root, MAX_DEBUFF_PERCENTS),
+        parseFixedTemptation(root),
+    )
 }
 
 /** 長さを決めた掛かりの状況も調べるか（fixed_temptation）。省略時は false */
@@ -235,26 +234,33 @@ private fun parseStaminaValues(root: JsonObject, measure: MeasureSpec): List<Int
     return values
 }
 
-/** スタミナデバフの合計の想定の一覧（debuff_percents）。[0, 6, 9] の形。省略時は 0 だけ（受けない） */
-private fun parseDebuffPercents(root: JsonObject): List<Double> {
+/**
+ * スタミナデバフの合計の想定の一覧（debuff_percents）。[0, 6, 9] の形。省略時は 0 だけ（受けない）。
+ * 【派生版で変更】measure_skill_strength でも同じ形で読むため internal にし、個数の上限 [maxCount] を渡せるようにした（check_stamina は MAX_DEBUFF_PERCENTS）
+ */
+internal fun parseDebuffPercents(root: JsonObject, maxCount: Int): List<Double> {
     val element = root.opt("debuff_percents") ?: return listOf(0.0)
     val array = element as? JsonArray ?: throw InputException("スタミナデバフの合計の一覧（debuff_percents）は数の配列で指定してください（例 [0, 6]）")
     val values = array.map {
         it.asPrimitive("スタミナデバフの合計（debuff_percents）").content.toDoubleOrNull()
             ?: throw InputException("スタミナデバフの合計（debuff_percents）は数で指定してください: $it")
     }.distinct()
-    if (values.isEmpty() || values.size > MAX_DEBUFF_PERCENTS) {
-        throw InputException("スタミナデバフの合計（debuff_percents）は 1〜$MAX_DEBUFF_PERCENTS 個で指定してください: ${values.size} 個")
+    if (values.isEmpty() || values.size > maxCount) {
+        // 1つしか受けない道具（measure_skill_strength）では、想定ごとに呼び分けてもらう
+        val hint = if (maxCount == 1) "。いくつかの想定を比べるときは、想定ごとに分けて測ってください" else ""
+        throw InputException("スタミナデバフの合計（debuff_percents）は ${if (maxCount == 1) "1" else "1〜$maxCount"} 個で指定してください: ${values.size} 個$hint")
     }
     // 範囲の外（NaN を含む）は受け付けない
     values.firstOrNull { it !in 0.0..100.0 }?.let { throw InputException("スタミナデバフの合計（debuff_percents）は 0〜100（%）で指定してください: $it") }
     return values
 }
 
-/** 受けるデバフの数（debuffs）。{"スタミナイーター": 2} の形。種類は元の debuffCounts（DebuffType）にあるものだけ */
-private fun parseDebuffs(root: JsonObject, measure: MeasureSpec): Map<DebuffType, Int> {
+/**
+ * 受けるデバフの数（debuffs）。{"スタミナイーター": 2} の形。種類は元の debuffCounts（DebuffType）にあるものだけ。
+ * 【派生版で変更】measure_skill_strength でも同じ形で読むため internal にし、コースの距離区分 [distanceType] を受け取るようにした（判定は前と同じ）
+ */
+internal fun parseDebuffs(root: JsonObject, distanceType: Int): Map<DebuffType, Int> {
     val obj = root.optObject("debuffs", "受けるデバフの数") ?: return emptyMap()
-    val distanceType = measure.course.detail.distanceType
     // 元の画面と同じく、距離区分が合うものだけを使えるようにする
     val usable = DebuffType.entries.filter { it.distanceType == null || it.distanceType == distanceType }
     fun list() = usable.joinToString("/") { it.label }

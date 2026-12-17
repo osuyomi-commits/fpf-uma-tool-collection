@@ -124,7 +124,7 @@ fun Server.checkStamina(defaultThreadCount: Int) {
                     put("description", "1つの状況の回数（省略時は $DEFAULT_STAMINA_COUNT_MCP、$MAX_STAMINA_COUNT まで）。増やすと CI95 が狭くなる。差が小さい所を比べるなら 10000 にする")
                 }
                 // ポジションキープ・確率・並列の数は measure_skill_strength と同じ。体力と、既定が違う抽選だけ書き直す
-                raceConditionProperties(defaultThreadCount, withHpConsumption = false)
+                raceConditionProperties(defaultThreadCount, withHpConsumption = false, withSpurtChoice = false)
                 putJsonObject("skill_activate_adjustment") {
                     put("type", "string")
                     put("description", "元のスキル発動の調整（省略時は NONE=元の既定。賢さの抽選あり）。YES=確定発動 / ALL=全乱数固定（掛かりの抽選も止まる）")
