@@ -528,7 +528,7 @@ OWNED_CSV = "\ufeff" + "\n".join([
     # ◎の出どころが育成ウマ娘のキャラ名だけ・○（所持スキル）が Lv1 の出どころなし
     '"skill","700041","1:3:","テスト直線○","サンプルウマ","3","126"',
     '"skill","700042","1:1:","テスト直線○","","1","80"',
-    # 割り戻せない行（135 × 100 が Lv1 の 80% で割り切れない）
+    # 所持スキルの行（必要 SP は CSV のまま）
     '"skill","700051","1:1:","テスト割り切れない金","","1","135"',
     '"skill","inheritance-unique-1","1:3:","継承の固有","","3","120"',
 ]) + "\n"
@@ -570,30 +570,25 @@ class OwnedSkillsTest(unittest.TestCase):
         self.assertEqual(parsed["owned_skills"]["outfit"], "[試験服]サンプルウマ")
         self.assertEqual(parsed["owned_skills"]["unresolved"], ["データに無い名前"])
 
-    def test_required_sp_is_recounted_by_the_new_lv(self):
+    def test_required_sp_stays_at_csv_value(self):
+        # 必要 SP は数え直さない（uma-checker の下のバーの数字が正）。Lv を直しても CSV の値のまま
         _parsed, rows = owned_parsed()
-        # 72（Lv1・80%）→ 素の SP 90 → Lv3 の 60% で 54
-        self.assertEqual(rows["700002"]["required_sp"], 54)
-        self.assertIn("72", rows["700002"]["name_note"])
-        self.assertIn("54", rows["700002"]["name_note"])
-        self.assertIn("uma-checker の画面で確かめる", rows["700002"]["name_note"])
-        # 136（Lv1・80%）→ 素の SP 170 → Lv3 で 102
-        self.assertEqual(rows["700004"]["required_sp"], 102)
+        self.assertEqual(rows["700002"]["required_sp"], 72)
+        self.assertEqual(rows["700004"]["required_sp"], 136)
+        self.assertNotIn("数え直", rows["700002"]["name_note"])
 
     def test_pair_is_aligned_to_the_same_lv(self):
         _parsed, rows = owned_parsed()
         # ◎（所持スキルではない）も、同じ group の○（所持スキル）と同じ Lv3。160（Lv1）→ 素の SP 200 → 120
         self.assertEqual(rows["700001"]["hint_level"], rows["700002"]["hint_level"])
         self.assertEqual(rows["700001"]["hint_level"], 3)
-        self.assertEqual(rows["700001"]["required_sp"], 120)
+        self.assertEqual(rows["700001"]["required_sp"], 160)
         # ◎の出どころは空のまま（所持スキルの行ではないので足さない）
         self.assertEqual(rows["700001"]["sources"], [])
         self.assertEqual(rows["700001"]["owned_kind"], "pair")
         # 逆向き: ◎が Lv3・出どころがキャラ名だけ、○（所持スキル）が Lv1 → 両方 Lv3、◎の出どころも「育成ウマ娘（所持スキル）」
         self.assertEqual((rows["700041"]["hint_level"], rows["700042"]["hint_level"]), (3, 3))
         self.assertEqual(rows["700041"]["sources"], [LABEL])
-        self.assertEqual(rows["700041"]["required_sp"], 126)
-        self.assertEqual(rows["700042"]["required_sp"], 60)
 
     def test_higher_csv_lv_and_other_rows_are_untouched(self):
         _parsed, rows = owned_parsed()
@@ -610,8 +605,7 @@ class OwnedSkillsTest(unittest.TestCase):
         _parsed, rows = owned_parsed(awakening_max=7)
         self.assertEqual(rows["700002"]["hint_level"], 5)
         self.assertEqual(rows["700001"]["hint_level"], 5)
-        # 素の SP 90 の Lv5（50%）
-        self.assertEqual(rows["700002"]["required_sp"], 45)
+        self.assertEqual(rows["700002"]["required_sp"], 72)
         self.assertEqual(uma_checker_csv.owned_hint_level(5), 3)
         self.assertEqual(uma_checker_csv.owned_hint_level(7), 5)
         with self.assertRaises(uma_checker_csv.CheckerCsvError):
@@ -635,20 +629,11 @@ class OwnedSkillsTest(unittest.TestCase):
         parsed_fix, rows_fix = owned_parsed(awakening_max=5, charas=nine)
         self.assertEqual(rows_fix["700002"]["hint_level"], 3)
 
-    def test_unrecountable_sp_stays_at_csv_value_with_a_note(self):
-        _parsed, rows = owned_parsed()
-        row = rows["700051"]
-        self.assertEqual(row["hint_level"], 3)
-        self.assertEqual(row["required_sp"], 135)
-        self.assertIn("CSV の 135 のまま", row["name_note"])
-        self.assertIn("uma-checker の画面で確かめる", row["name_note"])
-
     def test_unknown_knowledge_keeps_csv_sp(self):
         text = OWNED_CSV.replace('"setting","knowledge","kiremono","",""," ",""\n', "")
         _parsed, rows = owned_parsed(text)
         self.assertEqual(rows["700002"]["hint_level"], 3)
         self.assertEqual(rows["700002"]["required_sp"], 72)
-        self.assertIn("uma-checker の画面で確かめる", rows["700002"]["name_note"])
 
     def test_without_chara_data_nothing_changes(self):
         parsed, rows = owned_parsed(charas=[])
@@ -661,7 +646,9 @@ class OwnedSkillsTest(unittest.TestCase):
         parsed, _rows = owned_parsed()
         summary = uma_checker_csv.summarize(parsed)
         self.assertGreater(summary["owned_hint_adjusted"], 0)
-        self.assertNotEqual(summary["acquired_required_sp_sum"], summary["acquired_required_sp_sum_csv"])
+        csv_sum = sum((s["csv_required_sp"] if "csv_required_sp" in s else s["required_sp"]) or 0
+                      for s in uma_checker_csv.acquired_skills(parsed))
+        self.assertEqual(summary["acquired_required_sp_sum"], csv_sum)
 
 
 class HumanListTest(unittest.TestCase):
@@ -691,7 +678,8 @@ class HumanListTest(unittest.TestCase):
         _parsed, text = self.markdown()
         self.assertIn("## 育成ウマ娘の所持スキル", text)
         self.assertIn("| テスト右回り○ | 1 → 3 |", text)
-        self.assertIn("72 → 54", text)
+        self.assertNotIn("72 → 54", text)
+        self.assertIn("CSV の値のまま", text)
         self.assertIn(LABEL, text)
 
     def test_json_keeps_machine_columns(self):

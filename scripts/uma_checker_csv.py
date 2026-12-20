@@ -20,8 +20,8 @@
     育成ウマ娘が持っているスキル（所持スキル。覚醒で増えるものを含む）は、どれもヒント Lv3 で取れる。覚醒 Lv が 7 まであるキャラは Lv5。
     uma-checker の CSV では、所持スキルが Lv1・出どころなしと出ることがあるので、umasim のデータの衣装の所持スキルにあたる行は、
     ヒント Lv を Lv3（--awakening-max 7 なら Lv5）に直し、出どころを「育成ウマ娘（所持スキル）」にする。◎と○は同じヒント Lv にそろえる。
-    必要 SP は、その行の CSV の値から素の SP を割り戻し（切れ者／勉強家の割引の表で割り切れるときだけ）、直した Lv の割引で数え直す。
-    割り戻せない行は CSV の値のままにして、メモに「uma-checker の画面で確かめる」と書く。直す前の値は csv_hint_level・csv_required_sp・csv_sources に残す。
+    必要 SP は数え直さず、CSV の値のまま（uma-checker の下のバーの数字が正で、所持スキルの SP も入っている）。
+    直す前の値は csv_hint_level・csv_required_sp・csv_sources に残す。
     覚醒 Lv が 7 まであるかは所持スキル（覚醒スキル込み）の数で分かる（9 個なら 7 まで、7 個なら 5 まで）。umasim のデータの
     衣装の rank は 1〜5 だけで、今は全衣装が 7 個なので、9 個あるキャラは --awakening-max 7 で渡す。
 
@@ -377,29 +377,6 @@ def _owned_lookup(skill_list, name):
     return hits[0] if len(hits) == 1 else None
 
 
-def _discount_table(parsed):
-    """CSV の切れ者／勉強家から割引の表を返す。読めなければ None（所持スキルの必要 SP を数え直さない）。"""
-    try:
-        return inherit_discount(parsed)[2]
-    except CheckerCsvError:
-        return None
-
-
-def _recount_sp(old_sp, old_hint, new_hint, table):
-    """CSV の必要 SP から素の SP を割り戻し、新しいヒント Lv の割引で数え直す。割り戻せなければ None。
-
-    割り戻すのは、old_sp × 100 が old_hint の割引の百分率で割り切れるときだけ（床の丸めで割り切れない行は推測しない）。
-    """
-    if table is None or old_sp is None or old_hint is None:
-        return None
-    if not (0 <= old_hint < len(table) and 0 <= new_hint < len(table)):
-        return None
-    if old_sp * 100 % table[old_hint] != 0:
-        return None
-    base = old_sp * 100 // table[old_hint]
-    return base * table[new_hint] // 100
-
-
 def apply_owned_skills(parsed, data, awakening_max=None):
     """育成ウマ娘の所持スキルにあたる行を、ヒント Lv3（覚醒 Lv が 7 まであるキャラは Lv5）・出どころ「育成ウマ娘（所持スキル）」に直す。
 
@@ -407,7 +384,7 @@ def apply_owned_skills(parsed, data, awakening_max=None):
     - ◎と○: 所持スキルと同じ group の白（normal）どうしは同じヒント Lv にそろえる。
     - 直すのは、ヒント Lv が目標より低い行だけ（CSV が高ければそのまま）。出どころは、空・育成ウマ娘のキャラ名だけの行を
       「育成ウマ娘（所持スキル）」にする（ほかの出どころは残す）。
-    - 必要 SP は、Lv を直した行だけ数え直す（_recount_sp）。割り戻せない行は CSV のまま、メモに残す。
+    - 必要 SP は数え直さない（CSV の値のまま。uma-checker の下のバーの数字が正）。
     - awakening_max が None なら、衣装の所持スキルの数から決める（detect_awakening_max。9 個なら 7）。
     結果は parsed["owned_skills"] に入れる（applied・reason・rows・unresolved ほか）。
     """
@@ -430,7 +407,6 @@ def apply_owned_skills(parsed, data, awakening_max=None):
     by_id = {s["id"]: s for s in skill_list}
     report["outfit"] = outfit["name"]
     chara_name = outfit.get("chara_name") or ""
-    table = _discount_table(parsed)
 
     owned = []  # 所持スキルの umasim の ID
     for name in outfit_skill_names(outfit):
@@ -470,14 +446,8 @@ def apply_owned_skills(parsed, data, awakening_max=None):
             new_sources = [OWNED_SOURCE_LABEL] + [x for x in rest if x != OWNED_SOURCE_LABEL]
         else:
             new_sources = old_sources
-        new_sp, sp_note = old_sp, ""
-        if new_hint != old_hint:
-            recount = _recount_sp(old_sp, old_hint, new_hint, table)
-            if recount is not None:
-                new_sp = recount
-            elif old_sp is not None:
-                sp_note = "必要 SP は CSV の %s のまま（割り戻せない）。Lv を直したので uma-checker の画面で確かめる" % old_sp
-        changed = (new_hint != old_hint) or (new_sources != old_sources) or (new_sp != old_sp)
+        new_sp = old_sp  # 必要 SP は CSV のまま（uma-checker の下のバーの数字が正）
+        changed = (new_hint != old_hint) or (new_sources != old_sources)
         row.setdefault("csv_hint_level", old_hint)
         row.setdefault("csv_required_sp", old_sp)
         row.setdefault("csv_sources", old_sources)
@@ -490,16 +460,12 @@ def apply_owned_skills(parsed, data, awakening_max=None):
                 "所持スキル" if kind == "owned" else "所持スキルと同じ系統の◎と○",
                 "?" if old_hint is None else old_hint,
                 "あり" if old_sources else "なし", new_hint)
-            if new_sp != old_sp:
-                note += "。必要 SP は CSV の %s を Lv%d の %s に数え直した（uma-checker の画面で確かめる）" % (old_sp, new_hint, new_sp)
-            elif sp_note:
-                note += "。" + sp_note
             _add_note(row, note)
         report["rows"].append({
             "id": row["id"], "umasim_id": sid, "name": row["name"], "kind": kind, "changed": changed,
             "csv_hint_level": old_hint, "hint_level": new_hint,
-            "csv_required_sp": old_sp, "required_sp": new_sp, "sp_recounted": new_sp != old_sp,
-            "csv_sources": old_sources, "sources": new_sources, "sp_note": sp_note,
+            "csv_required_sp": old_sp, "required_sp": new_sp,
+            "csv_sources": old_sources, "sources": new_sources,
         })
     # 出どころにキャラ名が出ているのに、umasim のデータの所持スキルに無い行（直していない。本人と確かめる）
     report["chara_source_only"] = [r["name"] for r in parsed["skills"] if chara_name and chara_name in r["sources"] and not r.get("owned")]
@@ -832,9 +798,6 @@ def summarize(parsed):
         "acquired_factor_mark": sum(1 for s in acq if s["factor_mark"]),
         "acquired_no_source": sum(1 for s in acq if not s["sources"]),
         "acquired_required_sp_sum": sum(s["required_sp"] or 0 for s in acq),
-        # 所持スキルの Lv を直す前（CSV のまま）の足し算
-        "acquired_required_sp_sum_csv": sum((s["csv_required_sp"] if "csv_required_sp" in s else s["required_sp"]) or 0
-                                            for s in acq),
         "acquired_required_sp_missing": sum(1 for s in acq if s["required_sp"] is None),
         "owned_hint_adjusted": sum(1 for s in parsed["skills"] if s.get("hint_adjusted")),
     }
@@ -964,7 +927,7 @@ def render_owned_markdown(report):
              "- 所持スキル（覚醒で増えるものを含む）はヒント Lv%d で数える（覚醒 Lv の上限 %d。%s。所持スキルが 9 個のキャラは覚醒 Lv7 まであり Lv5。"
              "データに 7 個しか無いときは --awakening-max 7 で渡す）。◎と○は同じヒント Lv。" % (
                  report["hint_level"], report["awakening_max"], report.get("awakening_from", "指定")),
-             "- 必要 SP は、Lv を直した行だけ、CSV の値から素の SP を割り戻して数え直した。画面の数字を正とし、uma-checker の画面で確かめる。"]
+             "- 必要 SP は数え直さず、CSV の値のまま（uma-checker の下のバーの数字が正）。"]
     moved = sum(1 for r in report["rows"] if r["csv_sources"] != r["sources"])
     if moved:
         lines.append("- 出どころを「%s」にそろえた行: %d（CSV では育成ウマ娘のキャラ名だけ、または空）。" % (OWNED_SOURCE_LABEL, moved))
@@ -975,13 +938,11 @@ def render_owned_markdown(report):
         lines.append("- umasim のデータで引けなかった所持スキル（名前のまま・CSV の行は直していない）: %s" % "、".join(report["unresolved"]))
     if changed:
         lines += ["", "ヒント Lv を直した行:", "",
-                  "| スキル | ヒント Lv（CSV → 数える） | 出どころ（CSV → 数える） | 必要 SP（CSV → 数える） |", "|---|---|---|---|"]
+                  "| スキル | ヒント Lv（CSV → 数える） | 出どころ（CSV → 数える） |", "|---|---|---|"]
         for r in changed:
-            sp = ("%s → %s" % (r["csv_required_sp"], r["required_sp"]) if r["sp_recounted"]
-                  else "%s（CSV のまま）" % ("" if r["csv_required_sp"] is None else r["csv_required_sp"]))
-            lines.append("| %s | %s → %s | %s → %s | %s |" % (
+            lines.append("| %s | %s → %s | %s → %s |" % (
                 _cell(r["name"]), "" if r["csv_hint_level"] is None else r["csv_hint_level"], r["hint_level"],
-                _cell(" / ".join(r["csv_sources"]) or "（出どころなし）"), _cell(" / ".join(r["sources"]) or "（出どころなし）"), sp))
+                _cell(" / ".join(r["csv_sources"]) or "（出どころなし）"), _cell(" / ".join(r["sources"]) or "（出どころなし）")))
     else:
         lines += ["", "（ヒント Lv を直した行はありません）"]
     return "\n".join(lines)
@@ -1037,16 +998,13 @@ def render_markdown(parsed, rows, title, inherit=None, gold_report=None):
     if inherit:
         out += ["", render_inherit_markdown(inherit)]
     summary = summarize(parsed)
-    sum_note = ""
-    if summary["owned_hint_adjusted"]:
-        sum_note = "所持スキルの Lv を直した行を含む（CSV のままなら %d）。" % summary["acquired_required_sp_sum_csv"]
     out += ["", "## 件数と合計", "",
             "- スキルの行: %d（うち出どころのあるもの %d）" % (summary["skills_total"], summary["deck_skills"]),
             "- 取得にした行: %d（因子要件の印 %d・出どころなし %d）" % (
                 summary["acquired"], summary["acquired_factor_mark"], summary["acquired_no_source"]),
-            "- 取得にした行の requiredSp を足した値: %d（必要 SP の無い行 %d）。%s"
+            "- 取得にした行の requiredSp を足した値: %d（必要 SP の無い行 %d）。"
             "画面の下のバーの総 SP と合わないことがあり、総 SP は画面の数字を正とする。" % (
-                summary["acquired_required_sp_sum"], summary["acquired_required_sp_missing"], sum_note)]
+                summary["acquired_required_sp_sum"], summary["acquired_required_sp_missing"])]
     return "\n".join(out)
 
 

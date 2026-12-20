@@ -7,6 +7,9 @@
     python scripts/factor_plan.py check-sheet <CSV>...          因子一覧シートの CSV を読めるか確かめ、個体の一覧を出す
     python scripts/factor_plan.py check-inventory <CSV>...      自分の因子の CSV の個体の一覧を出す
     python scripts/factor_plan.py run <入力.json>               継承率の表・サポカ提案・レンタルのおすすめを出す
+    python scripts/factor_plan.py farm <入力.json>              因子周回で使えそうなサポカと育成ウマ娘の案だけを出す
+                                                                （因子要件が決まったら最初に。因子を貼ってもらう前でよい。
+                                                                 親の組を決めたら同じ入力に parent_a・parent_b を足して出し直す）
 
 計算（factor-plan の SKILL.md にも同じ説明がある。値を変えるときは両方を直す）:
     - 継承1回で、ある実体（6枠のどれかの1つの因子）が発動する確率
@@ -1811,15 +1814,29 @@ def _matched_text(m):
     return "%s（%.4g）" % (name, m["value"])
 
 
-def _farm_markdown(farm):
+def farm_basis_text(result):
+    """周回の値が、どの親の組に合わせた値か（報告の1行）。"""
+    a, b = result.get("parent_a_display"), result.get("parent_b_display")
+    if a and b:
+        return "親の組（%s ＋ %s）で継承しにくいスキルほど値が大きくなるように数えた。組を変えたら出し直す。" % (a, b)
+    if a or b:
+        return ("1人目の親（%s）だけを置いた組で継承しにくいスキルほど値が大きくなるように数えた。2人目の親を決めたら出し直す。"
+                % (a or b))
+    return ("親の組を決める前の案。因子化要件のスキルを全部「継承できない」として数えた。"
+            "因子を貼ってもらって親の組を決めたら、その組で継承しにくいスキルに合わせて出し直す。")
+
+
+def _farm_markdown(farm, basis=""):
     """因子周回の使えそうなサポカ（上位30枚）と育成ウマ娘の案の Markdown。サポカの ID は出さない。"""
     def new_text(new):
         """取れる狙い（値の大きい順に6つまで。金経由は「金名→下位」）。割合と値は表に出さない。"""
         names = ["%s→%s" % (m["via"], m["skill"]) if m.get("via") else m["skill"] for m in new[:6]]
         return "、".join(names) + ("ほか %d" % (len(new) - 6) if len(new) > 6 else "")
     shown = len(farm["cards"])
-    out = ["### 因子周回で使えそうなサポカ（値の大きい順の上位 %d 枚）" % shown, "",
-           "値 = そのカード1枚だけで取れる狙いの値の合計（組み合わせは見ていない。計算の詳細は factor-plan の SKILL.md）。", ""]
+    out = ["### 因子周回で使えそうなサポカ（値の大きい順の上位 %d 枚）" % shown, ""]
+    if basis:
+        out += [basis, ""]
+    out += ["値 = そのカード1枚だけで取れる狙いの値の合計（組み合わせは見ていない。計算の詳細は factor-plan の SKILL.md）。", ""]
     rows = [[e["name"], e["type"], "%.4g" % e["value"], new_text(e["new"])] for e in farm["cards"]]
     out.append(md_table(["サポカ", "タイプ", "値", "取れる狙いのヒント"], rows) if rows else "使えそうなサポカはありません。")
     if farm.get("cards_total", shown) > shown:
@@ -1999,12 +2016,31 @@ def render_markdown(result, config, top=20, detail_top=3):
             import factor_aptitude  # 同じフォルダ
             out += [factor_aptitude.render_markdown(sres["aptitude"], "今の組の適性（S になる確率・勝てるレース）", "###"), ""]
         if sres.get("farm"):
-            out += _farm_markdown(sres["farm"])
+            out += _farm_markdown(sres["farm"], farm_basis_text(result))
         best = [r for r in sres["rentals"] if r["group"] != "自分の因子"][:detail_top]
         for r in best:
             out += ["#### %s の組の継承率" % r["pair"], "",
                     md_table(SKILL_HEADERS, skill_rows(result["requirements"], r["table"], result["expected_hint_level"])), ""]
     return "\n".join(out)
+
+
+def write_farm_csv(result, base):
+    """因子周回の CSV（.周回.csv）を書く。周回の計算が無ければ書かない。"""
+    if not any(s.get("farm") for s in result["scenarios"]):
+        return
+    with io.open(base + ".周回.csv", "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["相性値の前提", "欄", "順", "サポカID・育成ウマ娘", "名前", "タイプ", "値", "取れる狙いのヒント"])
+        for sres in result["scenarios"]:
+            farm = sres.get("farm")
+            if not farm:
+                continue
+            for label, items in (("サポカ", farm["cards"]), ("育成ウマ娘", farm["charas"])):
+                for i, e in enumerate(items, 1):
+                    w.writerow([sres["scenario"]["name"], label, i, e.get("card_id", ""), e["name"], e.get("type", ""),
+                                "%.6f" % e.get("value", e.get("gain")),
+                                " / ".join("%s=%.6f" % (("%s→%s" % (m["via"], m["skill"])) if m["via"] else m["skill"],
+                                                        m["value"]) for m in e["new"])])
 
 
 def write_outputs(result, base):
@@ -2046,20 +2082,7 @@ def write_outputs(result, base):
                     w.writerow([sres["scenario"]["name"], "足し算（デッキが無い。入れ替えの比較ではない）", i, c["card_id"],
                                 c["name"], c["type"], c["rarity"], c["limit_break"], c["lb_from"], "", "%.6f" % c["score"],
                                 "", "", gained, "", "", "", "1" if c["owned"] else "", "1" if c["in_deck"] else ""])
-    if any(s.get("farm") for s in result["scenarios"]):
-        with io.open(base + ".周回.csv", "w", encoding="utf-8", newline="") as f:
-            w = csv.writer(f)
-            w.writerow(["相性値の前提", "欄", "順", "サポカID・育成ウマ娘", "名前", "タイプ", "値", "取れる狙いのヒント"])
-            for sres in result["scenarios"]:
-                farm = sres.get("farm")
-                if not farm:
-                    continue
-                for label, items in (("サポカ", farm["cards"]), ("育成ウマ娘", farm["charas"])):
-                    for i, e in enumerate(items, 1):
-                        w.writerow([sres["scenario"]["name"], label, i, e.get("card_id", ""), e["name"], e.get("type", ""),
-                                    "%.6f" % e.get("value", e.get("gain")),
-                                    " / ".join("%s=%.6f" % (("%s→%s" % (m["via"], m["skill"])) if m["via"] else m["skill"],
-                                                            m["value"]) for m in e["new"])])
+    write_farm_csv(result, base)
     with io.open(base + ".レンタル.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["相性値の前提", "欄", "順", "キー", "組（1人目の親 ＋ 2人目の親）", "2人目のキャラ", "差分", "上がるスキル", "登録者", "フレンドID",
@@ -2112,6 +2135,33 @@ def write_outputs(result, base):
 # コマンドの入口
 # ---------------------------------------------------------------------------
 
+def farm_config(config):
+    """farm コマンドの入力: 周回の計算だけをする形にそろえる（サポカ提案はしない。因子の在庫は無くてよい）。"""
+    conf = dict(config)
+    conf["farm"] = config.get("farm") or True
+    conf["suggest_cards"] = False
+    conf.setdefault("inventory", [])
+    if not conf.get("parent_a") and not conf.get("parent_b"):
+        # 親が無いと継承できない確率は全部 1 で、相性値の前提によらない。前提は1つだけにする
+        conf["scenarios"] = (config.get("scenarios") or [{"name": ZERO_SCENARIO_NAME, "affinity": {}}])[:1]
+        conf.pop("affinity_calc", None)
+    return conf
+
+
+def render_farm_markdown(result):
+    """farm コマンドの報告の下書き（周回のサポカと育成ウマ娘の案だけ）。"""
+    out = ["# 因子周回で使えそうなサポカと育成ウマ娘の案", ""]
+    basis = farm_basis_text(result)
+    many = len(result["scenarios"]) > 1
+    for sres in result["scenarios"]:
+        if many:
+            out += ["## 相性値の前提: %s" % sres["scenario"]["name"], ""]
+        out += _farm_markdown(sres["farm"], basis)
+    if result.get("skipped"):
+        out += ["点数から外した要件: %s" % "、".join("%s（%s）" % (r["skill"], r["reason"]) for r in result["skipped"]), ""]
+    return "\n".join(out)
+
+
 def render_individuals(individuals):
     """個体の一覧（キー・呼び方・キャラ・レンタル・因子の数・祖の注意）。キーは入力の parent_a などに書く値。"""
     rows = []
@@ -2137,6 +2187,8 @@ def main(argv=None, root=None):
     p_ci.add_argument("paths", nargs="+")
     p_run = sub.add_parser("run", help="入力の JSON から計算する")
     p_run.add_argument("config", help="入力の JSON のパス")
+    p_farm = sub.add_parser("farm", help="因子周回で使えそうなサポカと育成ウマ娘の案だけを出す（因子の在庫は無くてよい）")
+    p_farm.add_argument("config", help="入力の JSON のパス")
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch-sheet":
@@ -2148,6 +2200,17 @@ def main(argv=None, root=None):
             print(render_individuals(load_individuals(root, [], args.paths)))
         elif args.command == "check-inventory":
             print(render_individuals(load_individuals(root, args.paths, [])))
+        elif args.command == "farm":
+            config_path = resolve(root, args.config)
+            result = run(farm_config(json.loads(read_text(config_path))), root)
+            base = os.path.splitext(config_path)[0]
+            write_farm_csv(result, base)
+            text = render_farm_markdown(result)
+            with io.open(base + ".md", "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+            print(text)
+            print()
+            print("書いたもの: %s.周回.csv・.md" % os.path.relpath(base, root))
         else:
             config_path = resolve(root, args.config)
             config = json.loads(read_text(config_path))

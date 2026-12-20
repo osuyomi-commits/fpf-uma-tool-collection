@@ -832,6 +832,63 @@ class FarmPlanTest(unittest.TestCase):
             self.assertEqual(rows[1][3], "32003")  # 機械向けの列には ID を残す
 
 
+class FarmFirstTest(unittest.TestCase):
+    """周回のサポカは因子要件だけで最初に出し（farm コマンド）、親の組を決めたらその組に合わせて出し直す（2026-12-20）。"""
+
+    def _run(self, config):
+        with tempfile.TemporaryDirectory() as root:
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト末脚,100,見る用さんのシート（技能試験）,\n"
+                        "テスト直線,30,見る用さんのシート（技能試験）,\n"
+                        "テスト新スキル,50,見る用さんのシート（技能試験）,\n")
+            if config.get("inventory"):
+                os.makedirs(os.path.join(root, "inventory"))
+                with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                    f.write(INVENTORY)
+            config = dict({"requirements": "exam.csv", "today": "2026-12-20"}, **config)
+            return factor_plan.run(factor_plan.farm_config(config), root, cards=FARM_CARDS, skills=GOLD_SKILLS,
+                                   charas=FARM_CHARAS)
+
+    def test_farm_config_without_inventory(self):
+        conf = factor_plan.farm_config({"requirements": "x.csv", "suggest_cards": True,
+                                        "scenarios": [{"name": "甲", "affinity": {}}, {"name": "乙", "affinity": {}}]})
+        self.assertTrue(conf["farm"])
+        self.assertFalse(conf["suggest_cards"])
+        self.assertEqual(conf["inventory"], [])
+        # 親が無いと相性値の前提によらないので、前提は1つだけ
+        self.assertEqual([s["name"] for s in conf["scenarios"]], ["甲"])
+        # 周回の指定は残す
+        self.assertEqual(factor_plan.farm_config({"farm": {"top_cards": 5}})["farm"], {"top_cards": 5})
+
+    def test_first_output_before_parents(self):
+        result = self._run({})
+        self.assertEqual(len(result["scenarios"]), 1)
+        farm = result["scenarios"][0]["farm"]
+        self.assertEqual([round(e["value"], 9) for e in farm["cards"]], [40, 30, 26])
+        self.assertEqual(result["scenarios"][0]["cards"], [])
+        text = factor_plan.render_farm_markdown(result)
+        self.assertIn("親の組を決める前の案", text)
+        self.assertIn("| サポカ | タイプ | 値 | 取れる狙いのヒント |", text)
+        self.assertNotIn("継承率", text.replace("因子を貼ってもらって", ""))
+        self.assertNotIn("32003", text)
+
+    def test_values_follow_the_parent_pair(self):
+        before = dict((e["name"], e["value"]) for e in self._run({})["scenarios"][0]["farm"]["cards"])
+        result = self._run({"inventory": ["inventory/my.csv"], "parent_a": "my.csv:me-1"})
+        after = dict((e["name"], e["value"]) for e in result["scenarios"][0]["farm"]["cards"])
+        # me-1 は本人 直線★2・祖1 末脚★1。継承できる分だけ、末脚・直線を取れるカードの値が下がる
+        miss_line = (1 - 0.06 * 1.1) ** 2
+        miss_kick = (1 - 0.03 * 1.1) ** 2
+        self.assertAlmostEqual(after["[試験服]周回A"], 100 * 0.2 * miss_kick + 30 * 0.2 * miss_line)
+        self.assertLess(after["[試験服]周回C"], before["[試験服]周回C"])
+        text = factor_plan.render_farm_markdown(result)
+        self.assertIn("1人目の親", text)
+        self.assertIn("2人目の親を決めたら出し直す", text)
+        # run の報告の周回の節にも、どの組に合わせた値かが出る
+        self.assertIn("1人目の親", factor_plan.render_markdown(result, {}))
+
+
 class CardExtraSkillsTest(unittest.TestCase):
     """umasim のスキル欄に無い金（連続イベントなど）を、本人の入力 card_extra_skills で足す（2026-12-17）。"""
 
