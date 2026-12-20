@@ -22,9 +22,11 @@ import io.github.mee1080.umasim.mcp.DataInfo
 import io.github.mee1080.umasim.mcp.errorResult
 import io.github.mee1080.umasim.mcp.textResult
 import io.github.mee1080.umasim.race.calc2.DebuffType
+import io.github.mee1080.umasim.race.strength.BASE_SET_LABEL
 import io.github.mee1080.umasim.race.strength.DEFAULT_BASE_SEED
 import io.github.mee1080.umasim.race.strength.DEFAULT_STAMINA_COUNT_MCP
 import io.github.mee1080.umasim.race.strength.InputException
+import io.github.mee1080.umasim.race.strength.MAX_COMPARE_SETS
 import io.github.mee1080.umasim.race.strength.MAX_DEBUFF_COUNT
 import io.github.mee1080.umasim.race.strength.MAX_DEBUFF_PERCENTS
 import io.github.mee1080.umasim.race.strength.MAX_STAMINA_COUNT
@@ -61,6 +63,8 @@ fun Server.checkStamina(defaultThreadCount: Int) {
                 "体力が少し足りない回に終盤のスパートをしない元の umasim の不具合は、既定で外して計算します（元の画面より遅れが小さく出ます）。" +
                 "stamina_values にスタミナの値を並べると、値ごとに比べられます。" +
                 "debuff_percents に相手のスタミナデバフの合計の想定（%）を並べると、受けたときも比べられます。" +
+                "あわせて、最大HP・回復と持久力消費の名目の効果量と実際に入った量・デバフ・実効HP（最大HP ×（1 ＋ 回復 − 持久力消費 − デバフ））・" +
+                "要るHP の目安（体力が減らないレースで使った持久力）を hp に返します。スタミナの値だけでなく、回復の組も compare_sets で振って、実効HP を横軸にして遅れを比べてください。" +
                 "いくつなら「足りる」とするかは利用者が判断します。主に見せるのは、体力が必ず足りる場合と比べた遅れ（time_loss_all）で、ほかの割合はあわせて見せます。" +
                 "値を並べて見せ、合格・不合格を自分からは言わないでください。" +
                 "重い計算なので、先に estimate_only=true で時間の見込みを確かめてください。",
@@ -92,15 +96,36 @@ fun Server.checkStamina(defaultThreadCount: Int) {
                     put(
                         "description",
                         "受けるデバフの数（省略時はなし。例 {\"スタミナイーター\": 2}）。1種類 0〜$MAX_DEBUFF_COUNT。" +
-                                "種類は元の umasim にあるものだけで、距離が合わないものはエラー: ${DebuffType.entries.joinToString("/") { it.label }}"
+                                "種類は元の umasim にあるものだけで、距離が合わないものはエラー: ${DebuffType.entries.joinToString("/") { it.label }}。" +
+                                "書いたら debuff_wisdom も必ず書く"
                     )
+                }
+                // 【派生版で追加】2026-12-19
+                putJsonObject("debuff_wisdom") {
+                    put(
+                        "description",
+                        "デバフを撃つ相手の賢さ（debuffs を書いたら必須）。数（例 1200）なら全種類に同じ賢さ、{\"焦り\": 1200, \"スタミナイーター\": \"always\"} の形なら種類ごと。" +
+                                "デバフは1発ずつ、その賢さでの発動率（max(100 − 9000 ÷ 賢さ, 20) %）で当たるかを決める。\"always\" なら全部当たる（元の umasim と同じ）。" +
+                                "相手の賢さは利用者に聞く（決めて書かない）"
+                    )
+                }
+                putJsonObject("compare_sets") {
+                    put("type", "array")
+                    put(
+                        "description",
+                        "比べる回復の組（$MAX_COMPARE_SETS 個まで。省略時は control_skills の組だけ）。例 [{\"label\": \"回復を1つ減らす\", \"remove_skills\": [\"…\"]}, {\"label\": \"金回復を足す\", \"add_skills\": [\"…\"]}]。" +
+                                "control_skills から足し引きした組を、同じ種・回数・スタミナの値で走らせ、結果の set に組の名前を入れる（先頭は「$BASE_SET_LABEL」）。" +
+                                "実効HP を横軸にして組どうしの遅れを重ねて見るため。レースの数は組の数だけ増える"
+                    )
+                    putJsonObject("items") { put("type", "object") }
                 }
                 putJsonObject("debuff_percents") {
                     put("type", "array")
                     put(
                         "description",
                         "相手のスタミナデバフの合計の想定（最大持久力に対する %、0〜100、$MAX_DEBUFF_PERCENTS 個まで。例 [0, 6]）。省略時は [0]（受けない）。" +
-                                "中盤のどこか1か所でまとめて受ける。何 % と想定するかは利用者に聞く。種類と数で指定するなら debuffs を使う（両方書くと両方受ける）"
+                                "中盤のどこか1か所でまとめて受ける。受けた後の合計の前提で、1発ずつの当たり判定はしない（1発ずつ判定したいなら debuffs と debuff_wisdom を使う）。" +
+                                "何 % と想定するかは利用者に聞く。種類と数で指定するなら debuffs を使う（両方書くと両方受ける）"
                     )
                     putJsonObject("items") { put("type", "number") }
                 }

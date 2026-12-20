@@ -1,0 +1,370 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スキルの点数（2027年1月 チャンミ）</title>
+<!-- 型 A（スキルの点数）の見本。数字はすべて見本の値。使い方は同じフォルダの README.md -->
+<style>
+body{margin:0;background:#eceef1}
+a{color:#2457a6}a:hover{color:#173d78}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px}
+.t th,.t td{padding:9px 10px;border-bottom:1px solid #e3e6ea;text-align:left;vertical-align:middle}
+.t thead th{font-size:12px;color:#5b6470;font-weight:700;background:#f7f8fa;border-bottom:1px solid #cfd4da;vertical-align:bottom}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:none}
+.t .num,.num{text-align:right;font-variant-numeric:tabular-nums}
+.sub{font-size:12px;color:#5b6470}
+.dim{color:#8a929c}
+.k{font-size:12px}
+.ci{display:block;font-size:11px;color:#5b6470;font-variant-numeric:tabular-nums;font-weight:400;margin-top:3px;line-height:1.3}
+.cond{font-size:11px;color:#5b6470;font-weight:400;margin-top:2px}
+.in{width:70px;height:32px;box-sizing:border-box;border:1px solid #b9c0c8;border-radius:4px;padding:0 6px;font:inherit;font-size:14px;text-align:right;font-variant-numeric:tabular-nums;color:#1b1f24;background:#fff}
+.in.ed{border:2px solid #c98a2b;background:#fffaf0;font-weight:700}
+.why-in{display:block;width:100%;max-width:220px;margin:4px 0 0 auto;box-sizing:border-box;border:none;border-bottom:1px dashed #e0b97a;background:transparent;font:inherit;font-size:11px;color:#8a4b00;text-align:right;line-height:1.4;padding:1px 0}
+.why-in::placeholder{color:#c9a46a}
+.btn{height:38px;padding:0 14px;border:1px solid #b9c0c8;border-radius:4px;background:#fff;font:inherit;font-size:13px;color:#1b1f24;cursor:pointer}
+.btn.dark{background:#1b1f24;color:#fff;border-color:#1b1f24}
+.tab{height:42px;padding:0 18px;border:none;border-bottom:3px solid transparent;background:none;font:inherit;font-size:14px;color:#5b6470;cursor:pointer}
+.tab[aria-selected="true"]{border-bottom-color:#1b1f24;font-weight:700;color:#1b1f24}
+.seg{display:flex;border:1px solid #b9c0c8;border-radius:4px;overflow:hidden}
+.seg button{height:36px;padding:0 12px;border:none;border-left:1px solid #b9c0c8;background:#fff;font:inherit;font-size:13px;cursor:pointer;color:#1b1f24}
+.seg button:first-child{border-left:none}
+.seg button[aria-pressed="true"]{background:#1b1f24;color:#fff}
+h2{margin:0;font-size:18px}
+[hidden]{display:none !important}
+</style>
+</head><body>
+<div style="font-family:'BIZ UDPGothic','Yu Gothic UI','Meiryo',sans-serif;color:#1b1f24;padding:32px 20px;box-sizing:border-box">
+<div style="max-width:1120px;margin:0 auto;background:#fff;border:1px solid #d9dde2;border-radius:6px;padding:32px 36px;box-sizing:border-box;display:flex;flex-direction:column;gap:24px">
+
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-end;border-bottom:2px solid #1b1f24;padding-bottom:14px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="sub" style="font-size:13px">段階1　スキルの強さ ／ 中山芝2500・逃げ</div>
+<h1 style="margin:0;font-size:28px;line-height:1.3">スキルの点数（2027年1月 チャンミ）</h1>
+</div>
+<!-- 見本の印。実際の報告では消す -->
+<div style="font-size:12px;color:#8a4b00;background:#fff4e0;border:1px solid #f0d3a2;border-radius:4px;padding:4px 10px">見本の値です（実測ではありません）</div>
+</div>
+
+<div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;border:1px solid #d9dde2;border-radius:4px;font-size:13px">
+<div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">ステータス</div><div style="margin-top:3px;font-variant-numeric:tabular-nums">1200 / 1000 / 1000 / 800 / 1100</div></div>
+<div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">前提のキャラ</div><div style="margin-top:3px">固有＋進化スキル2つを所持</div></div>
+<div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">適性</div><div style="margin-top:3px">芝 A・長距離 A・逃げ A</div></div>
+<div style="padding:10px 14px"><div class="sub" style="font-size:11px">道具と回数</div><div style="margin-top:3px">umasim（派生版）・各 800 対</div></div>
+</div>
+
+<details style="border:1px solid #d9dde2;border-radius:4px;padding:10px 16px;font-size:13px;line-height:1.8;color:#3b424b">
+<summary style="cursor:pointer;font-size:14px;color:#1b1f24"><b>測り方の前提</b>　1人で走らせ、スキルを足したときと足さないときのタイムの差を、同じ乱数で比べた値</summary>
+<div style="display:grid;grid-template-columns:180px minmax(0,1fr);gap:4px 16px;margin-top:10px">
+<span style="color:#5b6470">スキルの発動</span><span>ゲームどおり賢さで判定。縮む秒数は、発動しなかった回も入れた平均</span>
+<span style="color:#5b6470">発動する位置</span><span>測るスキルは位置を 100 通りに均等に分けて回し、平均した。ほかのスキルの位置はスキルごとに別に並べ替え、互いに相関しないようにした</span>
+<span style="color:#5b6470">賢さの乱数</span><span>区間ごとの速度の乱数・掛かり・出遅れ・下り坂モードは、毎レース引く。足したときと足さないときで同じ値を使う</span>
+<span style="color:#5b6470">位置取り</span><span>位置取り調整 0.8・リード確保 0.3・追い比べ 0.4。逃げは 200m で必ず位置取り争い</span>
+<span style="color:#5b6470">回数</span><span>どのスキルも 800 対（8 組 × 100 回）。足したときと足さないときを同じ乱数で走らせた差の平均。2026-12-18 までの「必ず発動」の記録とは混ぜない</span>
+<span style="color:#5b6470">ポジションキープ</span><span>仮想のペースメーカー（rate 100）</span>
+<span style="color:#5b6470">相手</span><span>いない。順位の条件は満たした扱いで、前が詰まる・追い抜く得は入らない</span>
+<span style="color:#5b6470">スパート</span><span>元の umasim の、体力が少し足りない回にスパートしない不具合は外した</span>
+</div>
+</details>
+
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;border:1px solid #d9dde2;border-radius:4px;padding:14px 16px;background:#f7f8fa">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div style="font-size:14px"><b>使う点</b>は、測った秒数をそのまま入れてあります。実戦に合わないものは直してください。<b>直した点 <span id="edited-count">4</span> 本</b></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:#5b6470">
+<span>1. 測った秒数が「使う点」に入る</span><span>2. ここで直す（AI に聞かれて答えても、ここに入る）</span><span>3. 書き出して AI に渡す → AI が記録に持ち、キャラの評価に使う</span>
+</div>
+</div>
+<div style="display:flex;gap:8px">
+<button class="btn" type="button" id="btn-import">AI の点を読み込む</button>
+<button class="btn dark" type="button" id="btn-export">使う点を書き出す</button>
+</div>
+</div>
+<div id="io-panel" hidden style="border:1px solid #d9dde2;border-radius:4px;padding:12px 16px;display:flex;flex-direction:column;gap:8px">
+<div id="io-msg" style="font-size:13px"></div>
+<textarea id="io-box" rows="8" style="width:100%;box-sizing:border-box;font-family:Consolas,'BIZ UDGothic',monospace;font-size:12px;border:1px solid #b9c0c8;border-radius:4px;padding:8px"></textarea>
+<div style="display:flex;gap:8px"><button class="btn" type="button" id="btn-apply" hidden>この中身を入れる</button><button class="btn" type="button" id="btn-close">閉じる</button></div>
+</div>
+
+<div role="tablist" style="display:flex;gap:0;border-bottom:1px solid #cfd4da">
+<button class="tab" role="tab" type="button" data-tab="speed" aria-selected="true">速さのスキル 80</button>
+<button class="tab" role="tab" type="button" data-tab="recovery" aria-selected="false">回復スキル 6</button>
+<button class="tab" role="tab" type="button" data-tab="aptitude" aria-selected="false">適性 3</button>
+<button class="tab" role="tab" type="button" data-tab="status" aria-selected="false">ステータス価値 5</button>
+</div>
+
+<section data-panel="speed" style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+<h2 style="margin-right:12px">速さのスキル</h2>
+<input type="search" id="q" placeholder="スキル名で探す" aria-label="スキル名で探す" style="width:220px;height:38px;box-sizing:border-box;border:1px solid #b9c0c8;border-radius:4px;padding:0 12px;font:inherit;font-size:14px">
+<div class="seg" id="filters">
+<button type="button" data-filter="" aria-pressed="true">全部</button>
+<button type="button" data-filter="deck" aria-pressed="false">デッキで取れる</button>
+<button type="button" data-filter="white" aria-pressed="false">デッキに無い白</button>
+<button type="button" data-filter="inherit" aria-pressed="false">継承固有</button>
+<button type="button" data-filter="edited" aria-pressed="false">直した点だけ</button>
+</div>
+</div>
+<table class="t" id="speed-table">
+<thead><tr>
+<th scope="col" style="width:6%" class="num">順位</th>
+<th scope="col" style="width:22%">スキル</th>
+<th scope="col" style="width:11%">区分</th>
+<th scope="col" style="width:13%" class="num">測った秒数<span class="ci">CI95</span></th>
+<th scope="col" style="width:22%" class="num">使う点（秒）</th>
+<th scope="col" style="width:8%" class="num">発動率</th>
+<th scope="col" style="width:8%" class="num">必要SP</th>
+<th scope="col" style="width:10%" class="num">点/100SP</th>
+</tr></thead>
+<tbody>
+<tr data-kind="deck"><td class="num">1</td><th scope="row">弧線のプロフェッサー</th><td class="k" style="color:#7a5a00">金・デッキ</td><td class="num">0.142<span class="ci">0.131〜0.153</span></td><td class="num"><input class="in" data-sec="skill" data-name="弧線のプロフェッサー" data-kind="金・デッキ" data-measured="0.142" data-lo="0.131" data-hi="0.153" data-rate="0.97" data-sp="306" value="0.142" aria-label="弧線のプロフェッサーの使う点"></td><td class="num">97%</td><td class="num">306</td><td class="num">0.046</td></tr>
+<tr data-kind="white"><td class="num">2</td><th scope="row">直線巧者</th><td class="k" style="color:#2457a6">デッキに無い白</td><td class="num">0.081<span class="ci">0.074〜0.088</span></td><td class="num"><input class="in" data-sec="skill" data-name="直線巧者" data-kind="デッキに無い白" data-measured="0.081" data-lo="0.074" data-hi="0.088" data-rate="1" value="0.081" aria-label="直線巧者の使う点"></td><td class="num">100%</td><td class="num dim">—</td><td class="num dim">—</td></tr>
+<tr data-kind="deck"><td class="num">3</td><th scope="row">先手必勝</th><td class="k" style="color:#7a5a00">金・デッキ</td><td class="num">0.077<span class="ci">0.070〜0.084</span></td><td class="num"><input class="in" data-sec="skill" data-name="先手必勝" data-kind="金・デッキ" data-measured="0.077" data-lo="0.070" data-hi="0.084" data-rate="1" data-sp="204" value="0.077" aria-label="先手必勝の使う点"></td><td class="num">100%</td><td class="num">204</td><td class="num">0.038</td></tr>
+<tr data-kind="deck"><td class="num">4</td><th scope="row">コーナー巧者○</th><td class="k sub">デッキ</td><td class="num">0.074<span class="ci">0.067〜0.081</span></td><td class="num"><input class="in" data-sec="skill" data-name="コーナー巧者○" data-kind="デッキ" data-measured="0.074" data-lo="0.067" data-hi="0.081" data-rate="0.96" data-sp="144" value="0.074" aria-label="コーナー巧者○の使う点"></td><td class="num">96%</td><td class="num">144</td><td class="num">0.051</td></tr>
+<tr data-kind="deck"><td class="num">5</td><th scope="row">長距離直線○</th><td class="k sub">デッキ</td><td class="num">0.061<span class="ci">0.055〜0.067</span></td><td class="num"><input class="in" data-sec="skill" data-name="長距離直線○" data-kind="デッキ" data-measured="0.061" data-lo="0.055" data-hi="0.067" data-rate="1" data-sp="80" value="0.061" aria-label="長距離直線○の使う点"></td><td class="num">100%</td><td class="num">80</td><td class="num">0.076</td></tr>
+<tr data-kind="deck"><td class="num">6</td><th scope="row">押し切り準備<div class="cond">順位の条件つき（1位のとき）</div></th><td class="k sub">デッキ</td><td class="num">0.048<span class="ci">0.040〜0.056</span></td><td class="num"><input class="in ed" data-sec="skill" data-name="押し切り準備" data-kind="デッキ" data-note="順位の条件つき（1位のとき）" data-measured="0.048" data-lo="0.040" data-hi="0.056" data-rate="0.41" data-sp="144" value="0.040" aria-label="押し切り準備の使う点"><input class="why-in" value="1位で最終コーナーは 8 割と見た" placeholder="直した理由" aria-label="押し切り準備を直した理由"></td><td class="num">41%</td><td class="num">144</td><td class="num">0.028</td></tr>
+<tr data-kind="deck"><td class="num">7</td><th scope="row">末脚</th><td class="k sub">デッキ</td><td class="num">0.033<span class="ci">0.028〜0.038</span></td><td class="num"><input class="in" data-sec="skill" data-name="末脚" data-kind="デッキ" data-measured="0.033" data-lo="0.028" data-hi="0.038" data-rate="0.99" data-sp="136" value="0.033" aria-label="末脚の使う点"></td><td class="num">99%</td><td class="num">136</td><td class="num">0.024</td></tr>
+<tr data-kind="deck"><td class="num">8</td><th scope="row">臨機応変<div class="cond">横移動のスキル（1 人では、外へ出る動きにだけ効く）</div></th><td class="k sub">デッキ</td><td class="num">0.002<span class="ci">−0.004〜0.008</span></td><td class="num"><input class="in ed" data-sec="skill" data-name="臨機応変" data-kind="デッキ" data-note="横移動のスキル" data-measured="0.002" data-lo="-0.004" data-hi="0.008" data-rate="0.88" data-sp="96" value="0.030" aria-label="臨機応変の使う点"><input class="why-in" value="横移動：相手がいる前提で決めた" placeholder="直した理由" aria-label="臨機応変を直した理由"></td><td class="num">88%</td><td class="num">96</td><td class="num">0.031</td></tr>
+<tr data-kind="deck"><td class="num">9</td><th scope="row">地固め</th><td class="k sub">デッキ</td><td class="num">0.021<span class="ci">0.015〜0.027</span></td><td class="num"><input class="in" data-sec="skill" data-name="地固め" data-kind="デッキ" data-measured="0.021" data-lo="0.015" data-hi="0.027" data-rate="0.72" data-sp="80" value="0.021" aria-label="地固めの使う点"></td><td class="num">72%</td><td class="num">80</td><td class="num">0.026</td></tr>
+<tr data-kind="inherit"><td class="num">10</td><th scope="row">レッツ・アナボリック！<div class="cond">継承固有・順位の条件つき（中団のとき）</div></th><td class="k" style="color:#2c7a4b">継承固有</td><td class="num">0.090<span class="ci">0.081〜0.099</span></td><td class="num"><input class="in ed" data-sec="skill" data-name="レッツ・アナボリック！" data-kind="継承固有" data-note="順位の条件つき（中団のとき）" data-measured="0.090" data-lo="0.081" data-hi="0.099" data-rate="0.26" value="0.000" aria-label="レッツ・アナボリック！の使う点"><input class="why-in" value="逃げは中団にいないので 0" placeholder="直した理由" aria-label="レッツ・アナボリック！を直した理由"></td><td class="num">26%</td><td class="num dim">—</td><td class="num dim">—</td></tr>
+</tbody>
+</table>
+<!-- 見本では 10 本だけ。実際の報告では測ったスキルを全部載せる -->
+<div class="sub">80 本のうち 10 本（見本）。順位は使う点の大きい順。橙の枠の欄は直した点で、理由を添えて書き出します。</div>
+</section>
+
+<section data-panel="recovery" hidden style="display:flex;flex-direction:column;gap:10px">
+<h2>回復スキル</h2>
+<div style="font-size:14px;line-height:1.7;color:#3b424b">スタミナが足りていれば回復スキルで速くはならないので、<b>スタミナの値ごとに</b>縮む秒数を並べます。使う点は、決めたスタミナ（今は 1200）での値です。</div>
+<table class="t">
+<thead><tr>
+<th scope="col" style="width:19%">スキル</th>
+<th scope="col" style="width:11%">区分</th>
+<th scope="col" style="width:7%" class="num">発動率</th>
+<th scope="col" style="width:11%" class="num">スタミナ 1000</th>
+<th scope="col" style="width:9%" class="num">1200</th>
+<th scope="col" style="width:9%" class="num">1400</th>
+<th scope="col" style="width:24%" class="num">使う点（秒）</th>
+<th scope="col" style="width:10%" class="num">必要SP</th>
+</tr></thead>
+<tbody>
+<tr><th scope="row">円弧のマエストロ</th><td class="k" style="color:#7a5a00">金・デッキ</td><td class="num">100%</td><td class="num">0.62</td><td class="num"><b>0.31</b></td><td class="num">0.08</td><td class="num"><input class="in" data-sec="recovery" data-name="円弧のマエストロ" data-kind="金・デッキ" data-stamina-for-use="1200" data-measured="0.31" data-lo="0.28" data-hi="0.34" data-rate="1" data-sp="306" value="0.31" aria-label="円弧のマエストロの使う点"></td><td class="num">306</td></tr>
+<tr><th scope="row">好転一息</th><td class="k" style="color:#7a5a00">金・デッキ</td><td class="num">100%</td><td class="num">0.60</td><td class="num"><b>0.30</b></td><td class="num">0.07</td><td class="num"><input class="in" data-sec="recovery" data-name="好転一息" data-kind="金・デッキ" data-stamina-for-use="1200" data-measured="0.30" data-lo="0.27" data-hi="0.33" data-rate="1" data-sp="306" value="0.30" aria-label="好転一息の使う点"></td><td class="num">306</td></tr>
+<tr><th scope="row">コーナー回復○</th><td class="k sub">デッキ</td><td class="num">100%</td><td class="num">0.21</td><td class="num"><b>0.10</b></td><td class="num">0.02</td><td class="num"><input class="in" data-sec="recovery" data-name="コーナー回復○" data-kind="デッキ" data-stamina-for-use="1200" data-measured="0.10" data-lo="0.08" data-hi="0.12" data-rate="1" data-sp="136" value="0.10" aria-label="コーナー回復○の使う点"></td><td class="num">136</td></tr>
+<tr><th scope="row">直線回復</th><td class="k" style="color:#2457a6">デッキに無い白</td><td class="num">100%</td><td class="num">0.20</td><td class="num"><b>0.10</b></td><td class="num">0.02</td><td class="num"><input class="in" data-sec="recovery" data-name="直線回復" data-kind="デッキに無い白" data-stamina-for-use="1200" data-measured="0.10" data-lo="0.08" data-hi="0.12" data-rate="1" value="0.10" aria-label="直線回復の使う点"></td><td class="num dim">—</td></tr>
+<tr><th scope="row">深呼吸</th><td class="k sub">デッキ</td><td class="num">94%</td><td class="num">0.19</td><td class="num"><b>0.09</b></td><td class="num">0.02</td><td class="num"><input class="in" data-sec="recovery" data-name="深呼吸" data-kind="デッキ" data-stamina-for-use="1200" data-measured="0.09" data-lo="0.07" data-hi="0.11" data-rate="0.94" data-sp="128" value="0.09" aria-label="深呼吸の使う点"></td><td class="num">128</td></tr>
+<tr><th scope="row">ペースキープ<div class="cond">追い抜かれたときだけ</div></th><td class="k sub">デッキ</td><td class="num">23%</td><td class="num">0.04</td><td class="num"><b>0.02</b></td><td class="num">0.00</td><td class="num"><input class="in ed" data-sec="recovery" data-name="ペースキープ" data-kind="デッキ" data-note="追い抜かれたときだけ" data-stamina-for-use="1200" data-measured="0.02" data-lo="0.01" data-hi="0.03" data-rate="0.23" data-sp="136" value="0.05" aria-label="ペースキープの使う点"><input class="why-in" value="逃げ 2 体の組では抜かれやすい" placeholder="直した理由" aria-label="ペースキープを直した理由"></td><td class="num">136</td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-panel="aptitude" hidden style="display:flex;flex-direction:column;gap:10px">
+<h2>適性</h2>
+<div style="font-size:14px;line-height:1.7;color:#3b424b">A から S に上げたときに縮む秒数です。因子の設計（段階4）と、キャラの評価に使います。</div>
+<table class="t">
+<thead><tr>
+<th scope="col" style="width:34%">適性</th>
+<th scope="col" style="width:20%">今の想定</th>
+<th scope="col" style="width:23%" class="num">測った秒数（A→S）<span class="ci">CI95</span></th>
+<th scope="col" style="width:23%" class="num">使う点（秒）</th>
+</tr></thead>
+<tbody>
+<tr><th scope="row">距離（長距離）</th><td>A</td><td class="num">0.47<span class="ci">0.45〜0.49</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="距離（長距離）" data-current="A" data-to="S" data-measured="0.47" data-lo="0.45" data-hi="0.49" value="0.47" aria-label="長距離の使う点"></td></tr>
+<tr><th scope="row">バ場（芝）</th><td>A</td><td class="num">0.31<span class="ci">0.29〜0.33</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="バ場（芝）" data-current="A" data-to="S" data-measured="0.31" data-lo="0.29" data-hi="0.33" value="0.31" aria-label="芝の使う点"></td></tr>
+<tr><th scope="row">脚質（逃げ）</th><td>A</td><td class="num">0.12<span class="ci">0.10〜0.14</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="脚質（逃げ）" data-current="A" data-to="S" data-measured="0.12" data-lo="0.10" data-hi="0.14" value="0.12" aria-label="逃げの使う点"></td></tr>
+</tbody>
+</table>
+</section>
+
+<section data-panel="status" hidden style="display:flex;flex-direction:column;gap:10px">
+<h2>ステータス価値</h2>
+<div style="font-size:14px;line-height:1.7;color:#3b424b">今の想定から各ステータスを 100 伸ばしたときに縮む秒数です。育成でどのステータスを伸ばすか、キャラの評価でステータスの差を点にするときに使います。</div>
+<table class="t">
+<thead><tr>
+<th scope="col" style="width:22%">ステータス</th>
+<th scope="col" style="width:12%" class="num">今の想定</th>
+<th scope="col" style="width:16%" class="num">＋100 で縮む秒数<span class="ci">CI95</span></th>
+<th scope="col" style="width:22%" class="num">使う点（秒）</th>
+<th scope="col" style="width:28%">測り方のメモ</th>
+</tr></thead>
+<tbody>
+<tr><th scope="row">スピード</th><td class="num">1200</td><td class="num">0.21<span class="ci">0.19〜0.23</span></td><td class="num"><input class="in" data-sec="status_value" data-name="スピード" data-current="1200" data-step="100" data-measured="0.21" data-lo="0.19" data-hi="0.23" value="0.21" aria-label="スピードの使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（種の組 8・各 100 回）</td></tr>
+<tr><th scope="row">スタミナ</th><td class="num">1200</td><td class="num">0.10<span class="ci">0.08〜0.12</span></td><td class="num"><input class="in" data-sec="status_value" data-name="スタミナ" data-current="1200" data-step="100" data-measured="0.10" data-lo="0.08" data-hi="0.12" value="0.10" aria-label="スタミナの使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（デバフ 6%）</td></tr>
+<tr><th scope="row">パワー</th><td class="num">1000</td><td class="num">0.08<span class="ci">0.07〜0.09</span></td><td class="num"><input class="in" data-sec="status_value" data-name="パワー" data-current="1000" data-step="100" data-measured="0.08" data-lo="0.07" data-hi="0.09" value="0.08" aria-label="パワーの使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（種の組 8・各 100 回）</td></tr>
+<tr><th scope="row">根性</th><td class="num">800</td><td class="num">0.03<span class="ci">0.02〜0.04</span></td><td class="num"><input class="in" data-sec="status_value" data-name="根性" data-current="800" data-step="100" data-measured="0.03" data-lo="0.02" data-hi="0.04" value="0.03" aria-label="根性の使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（種の組 8・各 100 回）</td></tr>
+<tr><th scope="row">賢さ</th><td class="num">1100</td><td class="num">0.02<span class="ci">0.01〜0.03</span></td><td class="num"><input class="in" data-sec="status_value" data-name="賢さ" data-current="1100" data-step="100" data-measured="0.02" data-lo="0.01" data-hi="0.03" value="0.02" aria-label="賢さの使う点"></td><td style="font-size:12px;color:#5b6470">スキルの発動率・掛かりの変わる分も入る</td></tr>
+</tbody>
+</table>
+<div class="sub">伸ばす量で効きは変わるので、100 刻みの値は「今の想定のまわり」でだけ使えます。</div>
+</section>
+
+<div style="border-top:1px solid #e3e6ea;padding-top:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;font-size:12px;color:#5b6470;line-height:1.8">
+<div><b style="color:#1b1f24">書き出す中身</b>　スキルごとに、測った秒数・CI95・使う点・直した理由。AI はこれを records/2027-01_チャンミ_中山芝2500/skill-strength/使う点.json に持ち、キャラの評価（E）はこの点で計算します。</div>
+<div><b style="color:#1b1f24">次にすること</b>　予算の中で取るスキルを選ぶ（段階2）。選ぶときも使う点で比べます。</div>
+</div>
+</div>
+</div>
+
+<!-- 書き出しに入れる見出しの情報（実際の報告では、レギュレーションのフォルダ名・コース・脚質・前提に置き換える） -->
+<script id="use-meta" type="application/json">{"regulation":"2027-01_チャンミ_中山芝2500","course":"中山芝2500","style":"逃げ","premise":"見本の前提"}</script>
+<script>
+// 使う点の欄の動き（入力・橙の枠・理由の欄・書き出し・読み込み・タブ・検索・絞り込み）。
+// 欄の情報は input.in の data-* 属性から読むので、行を足すときは同じ属性を付ける。
+(function () {
+  'use strict';
+  var meta = JSON.parse(document.getElementById('use-meta').textContent);
+  var FORMAT = 'fpf-use-points/1';
+  // 数字を読む（全角も可）。空・読めないときは null
+  function num(v) {
+    var t = String(v == null ? '' : v).normalize('NFKC').replace('−', '-').trim();
+    if (t === '') return null;
+    var x = Number(t);
+    return isFinite(x) ? x : null;
+  }
+  function all(sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); }
+  function inputs() { return all('input.in[data-sec]'); }
+  function whyOf(inp) { return inp.parentNode.querySelector('.why-in'); }
+  // 使う点が測った秒数と違えば「直した」
+  function isEdited(inp) {
+    var m = num(inp.getAttribute('data-measured')), u = num(inp.value);
+    if (m === null || u === null) return m !== u;
+    return Math.abs(m - u) > 1e-9;
+  }
+  function refresh(inp) {
+    var ed = isEdited(inp);
+    inp.classList.toggle('ed', ed);
+    var w = whyOf(inp);
+    if (!w && ed) {
+      // 理由の欄が無ければ足す
+      w = document.createElement('input');
+      w.className = 'why-in';
+      w.placeholder = '直した理由';
+      w.setAttribute('aria-label', inp.getAttribute('data-name') + 'を直した理由');
+      inp.parentNode.appendChild(w);
+    }
+    if (w) w.hidden = !ed;
+    var tr = inp.closest('tr');
+    if (tr) tr.setAttribute('data-edited', ed ? '1' : '0');
+  }
+  function countEdited() {
+    var el = document.getElementById('edited-count');
+    if (el) el.textContent = String(inputs().filter(isEdited).length);
+  }
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  // 書き出す JSON（使う点.json と同じ形。脚質はこのページの1つ）
+  function collect() {
+    var st = { style: meta.style, premise: meta.premise || '', skills: [], aptitude: [], status_value: [] };
+    inputs().forEach(function (inp) {
+      var d = inp.dataset, ed = isEdited(inp), w = whyOf(inp);
+      var e = { name: d.name, measured: num(d.measured), ci95: [num(d.lo), num(d.hi)], use: num(inp.value),
+                edited: ed, reason: ed && w ? w.value.trim() : '' };
+      if (d.sec === 'skill' || d.sec === 'recovery') {
+        e.section = d.sec === 'recovery' ? '回復' : '速さ';
+        e.kind = d.kind || '';
+        if (d.rate) e.activated_rate = num(d.rate);
+        if (d.sp) e.sp = num(d.sp);
+        if (d.note) e.note = d.note;
+        if (d.staminaForUse) e.stamina_for_use = num(d.staminaForUse);
+        st.skills.push(e);
+      } else if (d.sec === 'aptitude') {
+        e.current = d.current; e.to = d.to;
+        st.aptitude.push(e);
+      } else if (d.sec === 'status_value') {
+        e.current = num(d.current); e.step = num(d.step);
+        st.status_value.push(e);
+      }
+    });
+    return { format: FORMAT, regulation: meta.regulation, course: meta.course, unit: '秒', updated: today(), styles: [st] };
+  }
+  var panel = document.getElementById('io-panel'), box = document.getElementById('io-box');
+  var msg = document.getElementById('io-msg'), applyBtn = document.getElementById('btn-apply');
+  function openPanel(text, message, importing) {
+    panel.hidden = false;
+    box.value = text;
+    msg.textContent = message;
+    applyBtn.hidden = !importing;
+  }
+  function exportPoints() {
+    var data = collect();
+    var noReason = data.styles[0].skills.concat(data.styles[0].aptitude, data.styles[0].status_value)
+      .filter(function (e) { return e.edited && !e.reason; }).length;
+    var text = JSON.stringify(data, null, 1);
+    var tail = noReason ? '（直した理由が空の欄が ' + noReason + ' 本あります。書いてから書き出すと、AI が理由も記録できます）' : '';
+    openPanel(text, '', false);
+    function fallback() {
+      box.focus(); box.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      msg.textContent = (ok ? 'コピーしました。AI との会話に貼ってください。' : 'コピーできませんでした。下の枠の中身を全部選んでコピーし、AI との会話に貼ってください。') + tail;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { msg.textContent = 'コピーしました。AI との会話に貼ってください。' + tail; }, fallback);
+    } else {
+      fallback();
+    }
+  }
+  // AI が渡した JSON（使う点.json の形）を欄に入れる
+  function applyPoints(text) {
+    var data;
+    try { data = JSON.parse(text); } catch (e) { msg.textContent = 'JSON として読めませんでした。AI が渡した中身を、そのまま全部貼ってください。'; return; }
+    var styles = (data && data.styles) || [];
+    var st = styles.filter(function (s) { return s.style === meta.style; })[0] || (styles.length === 1 ? styles[0] : null);
+    if (!st) { msg.textContent = 'このページの脚質（' + meta.style + '）の点が見つかりませんでした。'; return; }
+    var hit = 0, miss = [];
+    function put(list, secs) {
+      (list || []).forEach(function (e) {
+        var inp = inputs().filter(function (i) { return secs.indexOf(i.dataset.sec) >= 0 && i.dataset.name === e.name; })[0];
+        if (!inp) { miss.push(e.name); return; }
+        inp.value = e.use == null ? '' : String(e.use);
+        refresh(inp);
+        var w = whyOf(inp);
+        if (w) w.value = e.reason || '';
+        hit++;
+      });
+    }
+    put(st.skills, ['skill', 'recovery']);
+    put(st.aptitude, ['aptitude']);
+    put(st.status_value, ['status_value']);
+    countEdited();
+    msg.textContent = hit + ' 本の点を入れました。' + (miss.length ? 'このページに無い名前: ' + miss.join('、') : '');
+  }
+  inputs().forEach(function (inp) {
+    refresh(inp);
+    inp.addEventListener('input', function () { refresh(inp); countEdited(); });
+  });
+  countEdited();
+  document.getElementById('btn-export').addEventListener('click', exportPoints);
+  document.getElementById('btn-import').addEventListener('click', function () {
+    openPanel('', 'AI が渡した「使う点」の JSON を下の枠に貼って、「この中身を入れる」を押してください。', true);
+    box.focus();
+  });
+  applyBtn.addEventListener('click', function () { applyPoints(box.value); });
+  document.getElementById('btn-close').addEventListener('click', function () { panel.hidden = true; });
+  // タブ（記録のある表だけを置く）
+  all('[role="tab"]').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      all('[role="tab"]').forEach(function (t) { t.setAttribute('aria-selected', t === tab ? 'true' : 'false'); });
+      all('[data-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-panel') !== tab.getAttribute('data-tab'); });
+    });
+  });
+  // 速さの表の検索と絞り込み
+  var q = document.getElementById('q'), filter = '';
+  function applyFilter() {
+    var word = String(q.value || '').normalize('NFKC').replace(/\s+/g, '');
+    all('#speed-table tbody tr').forEach(function (tr) {
+      var name = tr.querySelector('th').firstChild.textContent.normalize('NFKC').replace(/\s+/g, '');
+      var ok = (!word || name.indexOf(word) >= 0) &&
+        (!filter || (filter === 'edited' ? tr.getAttribute('data-edited') === '1' : tr.getAttribute('data-kind') === filter));
+      tr.hidden = !ok;
+    });
+  }
+  q.addEventListener('input', applyFilter);
+  all('#filters button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      filter = b.getAttribute('data-filter');
+      all('#filters button').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      applyFilter();
+    });
+  });
+})();
+</script>
+</body></html>

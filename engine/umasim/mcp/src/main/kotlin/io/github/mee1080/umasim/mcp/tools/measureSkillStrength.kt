@@ -25,7 +25,9 @@ import io.github.mee1080.umasim.race.calc2.DebuffType
 import io.github.mee1080.umasim.race.data.Condition
 import io.github.mee1080.umasim.race.data.CourseCondition
 import io.github.mee1080.umasim.race.data.PositionKeepMode
+import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
 import io.github.mee1080.umasim.race.strength.DEFAULT_BASE_SEED
+import io.github.mee1080.umasim.race.strength.DEFAULT_FIXED_POSITION_RUNS
 import io.github.mee1080.umasim.race.strength.DEFAULT_QUANTILES
 import io.github.mee1080.umasim.race.strength.DEFAULT_SEEDS
 import io.github.mee1080.umasim.race.strength.InputException
@@ -38,6 +40,7 @@ import io.github.mee1080.umasim.race.strength.parseMeasureRequest
 import io.github.mee1080.umasim.race.strength.sampleMsPerRace
 import io.github.mee1080.umasim.race.strength.toCsv
 import io.github.mee1080.umasim.race.strength.toJson
+import io.github.mee1080.umasim.race.strength.toVariantCsv
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.serialization.json.Json
@@ -148,6 +151,8 @@ internal fun JsonObjectBuilder.raceConditionProperties(
     defaultThreadCount: Int,
     withHpConsumption: Boolean = true,
     withSpurtChoice: Boolean = true,
+    // 【派生版で追加】2026-12-19: skill_activate_adjustment の省略時の値（measure_skill_strength は NONE、skill_activation_positions は ALL）
+    defaultAdjustment: SkillActivateAdjustment = SkillActivateAdjustment.ALL,
 ) {
     putJsonObject("seed") { put("type", "integer"); put("description", "種（省略時は $DEFAULT_BASE_SEED）。同じ入力・同じ種なら同じ結果") }
     if (withHpConsumption) putJsonObject("hp_consumption") {
@@ -156,7 +161,13 @@ internal fun JsonObjectBuilder.raceConditionProperties(
     }
     putJsonObject("skill_activate_adjustment") {
         put("type", "string")
-        put("description", "upstream のスキル発動の調整（省略時は ALL=全乱数固定: 賢さの発動抽選・出遅れ・掛かり・下り坂モード・区間の速度の乱数などを止める）。YES=確定発動 / NONE=無")
+        // 【派生版で変更】2026-12-19: 省略時の値を道具ごとに書く
+        put(
+            "description",
+            "upstream のスキル発動の調整（省略時は ${defaultAdjustment.name}）。" +
+                    "NONE=無（ゲームどおり: 賢さの発動判定 max(100−9000/賢さ, 20)%・random_lot・出遅れ・掛かり・下り坂モード・区間の速度の乱数・スパート候補の判定を毎レース引く）/ " +
+                    "YES=確定発動 / ALL=全乱数固定（それらを全部止め、スキルは必ず発動する）"
+        )
     }
     // 【派生版で追加】スパートの選び方（check_stamina と同じ名前・同じ意味。省略時は元の不具合を外す）
     if (withSpurtChoice) putJsonObject("original_spurt_choice") {
@@ -185,10 +196,16 @@ internal fun JsonObjectBuilder.raceConditionProperties(
 fun Server.measureSkillStrength(defaultThreadCount: Int) {
     addTool(
         name = "measure_skill_strength",
+        // 【派生版で変更】2026-12-19: 既定の測り方（発動判定あり・分位はスキルごとに独立）を書いた
+        // 【派生版で変更】2026-12-19: 適性・ステータス価値も同じやり方で測れることを書き足した（末尾の1文）
         description = "スキルの強さ（単騎の短縮秒数）を測ります。同じ条件・同じ種で、対照のスキルだけのゴールタイムと、" +
-                "対照＋測るスキルのゴールタイムの差（秒、正ほど強い）をとります。発動位置がランダムなスキルは分位 (i+0.5)/Q で回して平均し" +
-                "（発動しなかった分位は 0）、止められない乱数は種を S 組変えて平均し CI95 を出します。" +
-                "重い計算なので、先に estimate_only=true でレース数の見込みを確かめてください。",
+                "対照＋測るスキルのゴールタイムの差（秒、正ほど強い）をとります。既定ではスキルが必ず発動する前提にせず、" +
+                "賢さの発動判定・区間の速度の乱数・掛かりなどをゲームどおりに毎レース引きます（発動しなかったレースは差 0 で平均に入る）。" +
+                "発動位置がランダムなスキルは分位 (i+0.5)/Q で回して平均し、対照のスキルの発動位置はスキルごとに独立に並べ替えた分位にします。" +
+                "種を S 組変えて平均し CI95 を出します。" +
+                "重い計算なので、先に estimate_only=true でレース数の見込みを確かめてください。" +
+                "target_aptitudes（適性を1段上げるなど）・target_statuses（ステータスを +100 など）を書くと、uma のその1つだけを変えたときに" +
+                "縮む秒数も同じやり方（同じ種のペア比較・S 組の CI95）で測り、aptitude_status_results に返します。",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("course") { courseSchema() }
@@ -213,6 +230,30 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
                     put("description", "測るスキル。省略時はその脚質・コースで発動しうる全スキル（upstream の compose と同じ絞り込み）")
                     putJsonObject("items") { put("type", "string") }
                 }
+                // 【派生版で追加】2026-12-19: 適性・ステータスを1つだけ変えて測る比べ
+                putJsonObject("target_aptitudes") {
+                    put("type", "array")
+                    put(
+                        "description",
+                        "測る適性（省略時はなし）。例 [{\"kind\": \"distance\", \"to\": \"S\"}]。kind は distance=距離/surface=バ場/style=脚質、" +
+                                "to は上げ先 S〜G（省くと今の想定から1段上。今が S なら to が必要）。文字だけ（例 \"distance\"）でもよい。" +
+                                "uma のその適性だけを変えたレースと今の想定のレースを同じ種で走らせ、縮む秒数と CI95 を aptitude_status_results に返す。" +
+                                "回し方は位置が決まっているスキルと同じ（対照に位置がランダムなスキルがあれば Q 回、無ければ fixed_position_runs 回 × S 組）。" +
+                                "target_skills を省いてこれだけ書くと、スキルは測らない"
+                    )
+                    putJsonObject("items") {}
+                }
+                putJsonObject("target_statuses") {
+                    put("type", "array")
+                    put(
+                        "description",
+                        "測るステータス（省略時はなし）。例 [{\"stat\": \"speed\", \"delta\": 100}]。stat は speed/stamina/power/guts/wisdom、" +
+                                "delta は伸ばす量（省略時は 100。負でもよい）。文字だけ（例 \"speed\"）でもよい。" +
+                                "変えるのは uma の値（画面に出るステータス）で、やる気・1200 を超えた分の半減・コースの補正・緑スキルの加算はエンジンがそのまま計算する。" +
+                                "結果は aptitude_status_results。target_skills を省いてこれだけ書くと、スキルは測らない"
+                    )
+                    putJsonObject("items") {}
+                }
                 putJsonObject("exclude_rarities") {
                     put("type", "array")
                     put("description", "全スキルを測るときに除くレアリティ（例 [\"unique\",\"evo\"]）。normal/rare/unique/inherit/evo/scenario/special/minus")
@@ -220,7 +261,7 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
                 }
                 putJsonObject("quantiles") {
                     put("type", "integer")
-                    put("description", "発動位置の分位の数 Q（省略時は $DEFAULT_QUANTILES）。位置が決まっているスキルは1回だけ")
+                    put("description", "発動位置の分位の数 Q（省略時は $DEFAULT_QUANTILES）。位置が決まっているスキルは fixed_position_runs 回")
                 }
                 putJsonObject("seeds") {
                     put("type", "integer")
@@ -228,9 +269,13 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
                 }
                 putJsonObject("fixed_position_runs") {
                     put("type", "integer")
-                    put("description", "位置が決まっているスキル（分位で回さないもの）を1組で何回、別の種で走らせるか（省略時は 1）。増やすと CI95 が狭くなる")
+                    // 【派生版で変更】2026-12-19: 省略時は 1 → 100
+                    put("description", "位置が決まっているスキル（分位で回さないもの）を1組で何回、別の種で走らせるか（省略時は $DEFAULT_FIXED_POSITION_RUNS）。増やすと CI95 が狭くなる")
                 }
-                raceConditionProperties(defaultThreadCount)
+                // 【派生版で追加】2026-12-19: 発動位置の分位の割り当て方
+                putJsonObject("quantile_mode") { quantileModeSchema() }
+                // 【派生版で変更】2026-12-19: スキル発動の調整の省略時は NONE（ゲームどおり）
+                raceConditionProperties(defaultThreadCount, defaultAdjustment = SkillActivateAdjustment.NONE)
                 // 【派生版で追加】相手のデバフ（check_stamina の debuffs・debuff_percents と同じ形・同じ意味。debuff_percents はここでは1つだけ）
                 putJsonObject("debuffs") {
                     put("type", "object")
@@ -259,7 +304,12 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
                 putJsonObject("max_results") { put("type", "integer"); put("description", "返す結果の数の上限（強い順。省略時は全部）") }
                 putJsonObject("save_to") {
                     put("type", "string")
-                    put("description", "結果を保存するファイルの名前の元（例 C:/work/nakayama2500）。<save_to>.result.json と .csv を書く")
+                    // 【派生版で変更】2026-12-19: 適性・ステータスの表のファイルを書き足した
+                    put(
+                        "description",
+                        "結果を保存するファイルの名前の元（例 C:/work/nakayama2500）。<save_to>.result.json と .csv を書く。" +
+                                "適性・ステータスを測ったときは <save_to>.result.aptitude_status.csv も書く"
+                    )
                 }
             },
             required = listOf("course", "uma", "position_keep"),
@@ -271,13 +321,15 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
             val threads = spec.threads ?: defaultThreadCount
             if (spec.estimateOnly) {
                 val estimate = estimateMeasure(spec)
-                val msPerRace = if (spec.targets.isNotEmpty()) sampleMsPerRace(spec) else null
+                // 【派生版で変更】2026-12-19: 適性・ステータスだけでも1レースの時間の目安を出す
+                val msPerRace = if (spec.targets.isNotEmpty() || spec.variants.isNotEmpty()) sampleMsPerRace(spec) else null
                 return@addTool textResult(buildJsonObject {
                     put("estimate", estimate.toJson(msPerRace, threads))
                     put("conditions", spec.conditionsJson(threads))
                 }.toString())
             }
-            if (spec.targets.isEmpty()) return@addTool errorResult("測るスキルがありません")
+            // 【派生版で変更】2026-12-19: 適性・ステータスの比べがあれば、測るスキルが無くても回す
+            if (spec.targets.isEmpty() && spec.variants.isEmpty()) return@addTool errorResult("測るスキル・適性・ステータスがありません")
             val outcome = measureSkillStrength(spec, threads)
             val maxResults = arguments["max_results"]?.jsonPrimitive?.int
             val json = outcome.toJson(DataInfo.asMap())
@@ -298,6 +350,17 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
     }
 }
 
+/** 【派生版で追加】quantile_mode の JSON スキーマ（measure_skill_strength と skill_activation_positions で共通。2026-12-19） */
+internal fun JsonObjectBuilder.quantileModeSchema() {
+    put("type", "string")
+    put(
+        "description",
+        "発動位置の分位の割り当て方（省略時は INDEPENDENT）。INDEPENDENT=独立: 測るスキルは分位 (i+0.5)/Q を順に通し、" +
+                "対照の位置がランダムなスキルはスキルごとに別の乱数で並べ替えた分位を通す（どのスキルも Q 通りを1回ずつ通るが、スキルどうしの位置に相関がない）。" +
+                "SHARED=共通: 前の作り方で、1回のレースの全スキルに同じ分位がかかる"
+    )
+}
+
 /** save_to の値（【派生版で変更】skill_activation_positions でも使うため internal にした） */
 internal fun saveTo(arguments: JsonObject): String? {
     return arguments["save_to"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
@@ -310,7 +373,11 @@ fun writeOutcome(outcome: MeasureOutcome, stem: String): List<File> {
     json.absoluteFile.parentFile?.mkdirs()
     json.writeText(prettyJson.encodeToString(JsonObject.serializer(), outcome.toJson(DataInfo.asMap())), Charsets.UTF_8)
     csv.writeText(outcome.toCsv(), Charsets.UTF_8)
-    return listOf(json, csv)
+    // 【派生版で追加】2026-12-19: 適性・ステータスを測ったときだけ、その表を別のファイルに書く（スキルの表の形は前と同じ）
+    if (outcome.variantResults.isEmpty()) return listOf(json, csv)
+    val variantCsv = File("$stem.result.aptitude_status.csv")
+    variantCsv.writeText(outcome.toVariantCsv(), Charsets.UTF_8)
+    return listOf(json, csv, variantCsv)
 }
 
 /** 読みやすい形の JSON */

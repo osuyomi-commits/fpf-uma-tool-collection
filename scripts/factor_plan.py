@@ -5,15 +5,22 @@
 使い方（リポジトリの直下で実行する）:
     python scripts/factor_plan.py fetch-sheet [--tab <名前>]   サーバーの因子一覧シートのタブを CSV で取ってくる
     python scripts/factor_plan.py check-sheet <CSV>...          因子一覧シートの CSV を読めるか確かめ、個体の一覧を出す
-    python scripts/factor_plan.py check-inventory <CSV>...      在庫の CSV の個体の一覧を出す
+    python scripts/factor_plan.py check-inventory <CSV>...      自分の因子の CSV の個体の一覧を出す
     python scripts/factor_plan.py run <入力.json>               継承率の表・サポカ提案・レンタルのおすすめを出す
 
 計算（factor-plan の SKILL.md にも同じ説明がある。値を変えるときは両方を直す）:
     - 継承1回で、ある実体（6枠のどれかの1つの因子）が発動する確率
         p = 基礎継承率[種類][★] × (100 + 相性アビリティなら 10 + 枠の相性値) / 100   （1 を超えたら 1 で止める）
+      相性アビリティは、無いと言われない限りあり（+10）で計算する（2026-12-19 ユーザー）。外すのは入力の ability（false か、ある枠の一覧）だけ。
       枠は 親1・祖1・祖2・親2・祖3・祖4 の6つ。親と祖の違いは枠の相性値だけ。
       ただし親の本人の枠（親1・親2）の緑因子（その親の固有スキル＝継承固有）は抽選ではなく、育成開始時に確定
       （p = 1。ヒント Lv ＝ その親の緑の★。2026-12-16 ユーザー）。祖（祖1〜祖4）の緑は今までどおり抽選。
+      親＝育成ウマ娘の直下の2人、祖＝その下の4人（2026-12-19 ユーザー）。
+    - 継承進化固有（docs/premises/parents-and-inherit.md の 6-3）: 継承進化固有がある固有スキルの緑因子は、親1・親2 に置くと
+      継承進化固有になり（2026-12-19 本人「継承進化固有は、因子における親に置けば取れます」）、その親からは同じ系統の
+      継承固有は来ない。祖に置けば今までどおり継承固有（抽選）。要件の「<名前>（継承進化）」の行は親の緑だけと突き合わせ、
+      親に置いたときの扱いは親の継承固有と同じ（p = 1）とみなす（ヒント Lv の決まり方は未確認）。
+    - 適性（S になる確率・周回で勝てるレース）は scripts/factor_aptitude.py（入力の aptitude で、この組のまま計算する）。
     - 継承は育成中に2回。2回も実体どうしも独立として扱う:
         P(そのスキルを1回も継承できない) = Π_e (1 − p_e)^2   （そのスキルを与える全実体 e）
       ゲームでは各回に2パターンから1つを選べるので、この値は選択を含まない控えめな値（実際より継承しにくく出る）。
@@ -36,10 +43,24 @@
     - 因子（個体）の点数（★で数える） = Σ_{その個体の因子 f（本人＋祖2人）} 点数(f) × (★_f + [名前に「シナリオ」があり★3なら 1])
       ユーザーの因子 Bot の評価点と同じ式（2026-12-17 ユーザー）。点数は要件の表（技能試験なら全スキルの点の CSV）から引き、
       Bot の表の値は使わない（その値は特定のキャラの適性で減衰しているため、式だけ参照する）。緑（継承固有）は数えない。
+    - 技能試験の 1 SP あたりの点数の方式（入力の exam_efficiency。2026-12-19 ユーザー）: 要件の点数（技能試験の点）を
+        値 = 技能試験の点 − 基準の効率 × 消費 SP（因子で付くヒント Lv で取ったとき）
+      に置き換えてから、上の全部の式（継承率の表・サポカ・レンタル・★で数える点数）に使う。値が 0 以下のスキルは外す。
+      計算と既定（基準のスキルとヒント Lv・切れ者／勉強家・因子のヒント Lv）は scripts/exam_efficiency.py と
+      scripts/exam_efficiency.default.json。シナリオ因子の行は SP が無いので、そのままの点数で数える。
 
 決まり:
-    - 相性値と相性アビリティは本人から聞く（ゲームの継承画面か、見る用さんの相性値計算シートの本人のコピー）。
-      このスクリプトは値を推測しない。入力に無い枠は 0 として計算し、そう表示する。
+    - 相性値は本人から聞く（ゲームの継承画面か、見る用さんの相性値計算シートの本人のコピー。シートは G1 も自動で入る）。
+      本人の値が無いときは、入力の affinity_calc で scripts/affinity.py の計算（umaishow の表・ツール集シートの足し方・
+      育成目標の G1 を全部勝った前提の G1 の加算。extra_g1_wins で追加の勝ち鞍を足せる）を前提に足せる
+      （既定はオフ。本人の値があれば、その後ろに並ぶ）。報告に「値の出どころ」を出す。
+    - 2人の親に同じキャラは置けない。parent_a と parent_b（farm の parents も）が同じキャラならエラーにし、
+      レンタルの候補からは parent_a と同じキャラの個体を外す（報告にそう出す）。
+      それ以外に値を推測しない。入力に無い枠は 0 として計算し、そう表示する。
+      相性アビリティは、本人が「無い」と言わない限りあり（全枠 +10）。
+    - 個体の呼び方（2026-12-19 ユーザー）: 「自分のキャラA（長距離因子）」「<名前>さんのキャラC（芝因子）」の形で出す。
+      キャラ名は衣装を外した名前、赤因子は★がいちばん多いもの（同じなら読んだ順）。赤因子が無ければキャラ名だけ。
+      それでも同じ呼び方が複数あるときは赤の★を添え（「長距離因子★3」）、それでも同じなら ①② を付ける。
     - ヒント Lv の分布は、本人のコピーから読んだときだけ入力で渡す（リポジトリに数値を書かない）。
     - サーバーの因子一覧シートの URL は公開リポジトリに書かない。手元の inventory/server-sheet.local.json に置く。
     - Python 3.9 以上、標準ライブラリだけ。サポカのスキル欄は umasim（mee1080、AGPL-3.0）のデータを uma_data.py で読む。
@@ -85,24 +106,38 @@ FACTOR_ANCESTOR_BONUS = 1.1
 # 相性アビリティがあるときに足す値
 ABILITY_BONUS = 10
 
+# 本人が使う自分の因子の CSV と、サーバーの共有の因子（Discord の CSV）の置き場のフォルダ名（個体の呼び方に使う）
+SHARED_DIR_NAME = "server"
+# 個体の origin（内部の印）
+ORIGIN_MINE = "自分の因子"
+ORIGIN_SHEET = "サーバーの因子一覧"
+
 # 継承の回数（育成中）
 INHERIT_TIMES = 2
 
 # 育成開始時に確定でヒントがもらえる枠の緑因子（その親の固有スキル＝継承固有）。
-# 2026-12-16 ユーザー（前の因子プランナーの決めと同じ）: 親2体の継承固有は開始時に確定で、ヒント Lv ＝ その親の緑の★（1〜3）。
+# 2026-12-16 ユーザー: 親2体の継承固有は開始時に確定で、ヒント Lv ＝ その親の緑の★（1〜3）。
 # さらに育成中2回の継承の抽選で Lv が足されることがある（上限5）。祖4体の緑は2回の抽選で来たときだけ。
 CONFIRMED_SLOTS = ("親1", "親2")
 CONFIRMED_TYPE = "緑"
 
-# 6枠。前の3つが1人目の親（本人・その親1・その親2）、後ろの3つが2人目の親
+# 6枠。親＝育成ウマ娘の直下の2人（親1・親2）、祖＝その下の4人（2026-12-19 ユーザー）。
+# 前の3つが1人目の親（親1）とその下の祖1・祖2、後ろの3つが2人目の親（親2）とその下の祖3・祖4
 SLOTS = ["親1", "祖1", "祖2", "親2", "祖3", "祖4"]
 PARENT_SLOTS = {"A": ("親1", "祖1", "祖2"), "B": ("親2", "祖3", "祖4")}
+
+# 相性値の前提の出どころ（報告にどちらの値を使ったかを出す）
+KIND_USER = "本人の値"
+KIND_CALC = "計算した値"
+KIND_ZERO = "仮（相性値0）"
+ZERO_SCENARIO_NAME = "相性値0（本人の値が無いときの仮）"
+CALC_SCENARIO_NAME = "計算した相性値（umaishow の表・ツール集シートの足し方）"
 
 # 因子一覧シートの A 列の見出し（行番号は決め打ちせず、この文字で始まる行を探す）
 SHEET_LABELS = ["見分け名", "キャラ", "登録者", "フレンドID", "確認日", "脚質", "青因子", "赤因子",
                 "親1", "親2", "レンタル", "リンク", "メモ", "リストに無い因子"]
 
-# 在庫の CSV の必須の列（docs/share/inventory-format.md）
+# 自分の因子の CSV の必須の列（docs/share/inventory-format.md）
 INVENTORY_REQUIRED = ["個体ID", "キャラ", "位置", "種類", "因子", "星"]
 
 # 手元の設定ファイルと、取ってきた CSV の置き場（どちらも inventory/ の下なので .gitignore で外れている）
@@ -121,11 +156,17 @@ class PlanError(Exception):
 # 名前と因子
 # ---------------------------------------------------------------------------
 
+# 要件の「<名前>（継承進化）」の行のキーに付ける印（継承固有の行・緑因子の名前と見分ける）
+INHERIT_EVO_KEY = "#継承進化"
+
+
 def skill_key(name):
-    """スキル名・因子名を突き合わせるためのキー（全角半角・大小・空白・「（継承）」の違いをそろえる）。"""
-    text = unicodedata.normalize("NFKC", name or "").casefold()
-    text = re.sub(r"\(継承\)$", "", text.strip())
-    return re.sub(r"\s+", "", text)
+    """スキル名・因子名を突き合わせるためのキー（全角半角・大小・空白・「（継承）」の違いをそろえる）。
+    「（継承進化）」で終わる名前は、名前のキーの後ろに INHERIT_EVO_KEY を付ける（継承固有の行と別の要件にする）。"""
+    text = unicodedata.normalize("NFKC", name or "").casefold().strip()
+    evo = bool(re.search(r"\(継承進化\)$", text))
+    text = re.sub(r"\((継承|継承進化)\)$", "", text)
+    return re.sub(r"\s+", "", text) + (INHERIT_EVO_KEY if evo else "")
 
 
 def make_factor(name, ftype, stars, note=""):
@@ -235,11 +276,12 @@ def parse_sheet_text(text, source):
         individuals.append({
             "key": "%s:%s" % (source, label),
             "label": label,
-            "origin": "サーバーの因子一覧",
+            "origin": ORIGIN_SHEET,
             "source": source,
             "chara": meta("キャラ"),
             "own": own,
             "parent_labels": [meta("親1"), meta("親2")],
+            "parent_charas": ["", ""],
             "parents": [None, None],
             "registrant": meta("登録者"),
             "friend_id": meta("フレンドID"),
@@ -264,21 +306,23 @@ def parse_sheet_text(text, source):
                 continue
             # 祖として継承に出るのは、その親の本人の因子だけ
             ind["parents"][k] = list(parent["own"])
+            # 相性値の計算（affinity_calc）に使う祖のキャラ
+            ind["parent_charas"][k] = parent["chara"]
         ind["parent_note"] = "・".join(notes)
     return individuals
 
 
 # ---------------------------------------------------------------------------
-# 在庫の CSV（docs/share/inventory-format.md）
+# 自分の因子の CSV（docs/share/inventory-format.md。ファイル名は my-inventory.csv のまま）
 # ---------------------------------------------------------------------------
 
 def parse_inventory_text(text, source):
-    """在庫の CSV を読み、個体（ファイル＋個体ID）ごとにまとめて返す。"""
+    """自分の因子（または共有の因子）の CSV を読み、個体（ファイル＋個体ID）ごとにまとめて返す。"""
     reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
     fields = [f.strip() for f in (reader.fieldnames or [])]
     missing = [c for c in INVENTORY_REQUIRED if c not in fields]
     if missing:
-        raise PlanError("%s: 在庫の列が足りません（%s）。docs/share/inventory-format.md の形か確かめてください。"
+        raise PlanError("%s: 因子の CSV の列が足りません（%s）。docs/share/inventory-format.md の形か確かめてください。"
                         % (source, "・".join(missing)))
     by_id = {}
     order = []
@@ -292,12 +336,15 @@ def parse_inventory_text(text, source):
             ind = {
                 "key": "%s:%s" % (source, ident),
                 "label": ident,
-                "origin": "在庫",
+                "origin": ORIGIN_MINE,
+                "shared": False,
                 "source": source,
                 "chara": row.get("キャラ", ""),
                 "own": [],
-                # 在庫では親の見分け名の代わりに「位置のキャラ」を入れる（下で埋める）
+                # 自分の因子の CSV では親の見分け名の代わりに「位置のキャラ」を入れる（下で埋める）
                 "parent_labels": ["", ""],
+                # 祖のキャラ（「位置のキャラ」。相性値の計算 affinity_calc に使う）
+                "parent_charas": ["", ""],
                 "parents": [None, None],
                 "registrant": row.get("登録者", ""),
                 "friend_id": row.get("フレンドID", ""),
@@ -327,6 +374,7 @@ def parse_inventory_text(text, source):
             ind["parents"][k].append(factor)
             if row.get("位置のキャラ"):
                 ind["parent_labels"][k] = row["位置のキャラ"]
+                ind["parent_charas"][k] = row["位置のキャラ"]
         if row.get("確認日") and row["確認日"] > ind["checked"]:
             ind["checked"] = row["確認日"]
     individuals = [by_id[i] for i in order]
@@ -468,13 +516,34 @@ def pair_slots(parent_a, parent_b):
     return slots
 
 
-def skill_inheritance(slots, key, affinity, ability):
-    """そのスキル（キー）を与える実体と、1回以上継承できる確率・継承できない確率。"""
+def skill_inheritance(slots, key, affinity, ability, evo_on_parent=False):
+    """そのスキル（キー）を与える実体と、1回以上継承できる確率・継承できない確率。
+
+    evo_on_parent: そのスキルに継承進化固有がある（継承固有の行のとき）。親1・親2 の緑はこの行には来ない（継承進化固有になる）。
+    キーが INHERIT_EVO_KEY で終わる（継承進化固有の行）なら、親1・親2 の同じ名前の緑だけが与える（祖の緑は継承固有になる）。
+    """
     givers = []
     miss = 1.0
+    evo_row = key.endswith(INHERIT_EVO_KEY)
+    base_key = key[:-len(INHERIT_EVO_KEY)] if evo_row else key
     for slot in SLOTS:
         for factor in slots[slot]:
-            if skill_key(factor["name"]) != key:
+            if skill_key(factor["name"]) != base_key:
+                continue
+            on_parent_green = slot in CONFIRMED_SLOTS and factor["type"] == CONFIRMED_TYPE
+            if evo_row:
+                # 継承進化固有は親の緑からだけ（2026-12-19 本人）。親の継承固有と同じく開始時に確定とみなす
+                if not on_parent_green:
+                    continue
+                givers.append({"slot": slot, "name": factor["name"], "type": factor["type"], "stars": factor["stars"],
+                               "p": 1.0, "capped": False, "confirmed": True, "evo": True, "note": ""})
+                miss = 0.0
+                continue
+            if evo_on_parent and on_parent_green:
+                # 親に置くと継承進化固有の方になり、この継承固有の行には来ない（同じ系統はどちらか1つ）
+                givers.append({"slot": slot, "name": factor["name"], "type": factor["type"], "stars": factor["stars"],
+                               "p": 0.0, "capped": False, "confirmed": False,
+                               "note": "親なので継承進化固有の方になる（継承固有は来ない）"})
                 continue
             confirmed = is_confirmed(slot, factor["type"])
             if confirmed:
@@ -491,7 +560,7 @@ def skill_inheritance(slots, key, affinity, ability):
 
 def inheritance_table(slots, reqs, affinity, ability):
     """点数を付ける要件ごとの継承の表（キー → 結果）。"""
-    return {r["key"]: skill_inheritance(slots, r["key"], affinity, ability) for r in reqs}
+    return {r["key"]: skill_inheritance(slots, r["key"], affinity, ability, r.get("evo_on_parent", False)) for r in reqs}
 
 
 def expected_hint_level(distribution):
@@ -843,14 +912,22 @@ def total_value(reqs, table):
     return sum(r["score"] * table[r["key"]]["p_miss"] for r in reqs)
 
 
-def recommend_rentals(candidates, parent_a, parent_b, reqs, affinity, ability, candidate_affinity):
-    """候補を1体ずつ2人目の親に入れ、Σ 点数 × (P_miss(今) − P_miss(入れた組)) を出して高い順に並べる。"""
+def recommend_rentals(candidates, parent_a, parent_b, reqs, affinity, ability, candidate_affinity, calc_for=None):
+    """候補を1体ずつ2人目の親に入れ、Σ 点数 × (P_miss(今) − P_miss(入れた組)) を出して高い順に並べる。
+
+    calc_for があれば（計算した相性値の前提）、候補を入れた組の6枠を計算し直して使う（親1 も親どうしと G1 で変わる）。
+    本人が読んだ candidate_affinity は、それより優先する。"""
     now_table = inheritance_table(pair_slots(parent_a, parent_b), reqs, affinity, ability)
     results = []
     for cand in candidates:
         if parent_a is not None and cand["key"] == parent_a["key"]:
             continue
+        if parent_a is not None and same_chara(cand, parent_a):
+            continue  # 2人の親に同じキャラは置けない
         aff = dict(affinity)
+        calc = calc_for(cand) if calc_for else None
+        if calc:
+            aff.update(calc)
         override = candidate_affinity.get(cand["key"])
         if override:
             aff.update({k: v for k, v in override.items() if k in PARENT_SLOTS["B"]})
@@ -864,15 +941,16 @@ def recommend_rentals(candidates, parent_a, parent_b, reqs, affinity, ability, c
                                  "value": r["score"] * diff})
         improved.sort(key=lambda m: -m["value"])
         results.append({"candidate": cand, "gain": sum(m["value"] for m in improved), "improved": improved,
-                        "table": new_table, "affinity_used": aff, "affinity_from_candidate": bool(override)})
+                        "table": new_table, "affinity_used": aff, "affinity_from_candidate": bool(override),
+                        "affinity_calc": bool(calc) and not override})
     results.sort(key=lambda r: (-r["gain"], r["candidate"]["key"]))
     return results, now_table
 
 
 def candidate_group(cand):
-    """レンタルの候補の欄の分け方。"""
-    if cand["origin"] == "在庫":
-        return "自分の在庫"
+    """レンタルの候補の欄の分け方（自分の因子・Discord で共有された因子・サーバーの因子一覧の貸せる／未確認／貸さない）。"""
+    if cand["origin"] == ORIGIN_MINE:
+        return "共有の因子" if cand.get("shared") else "自分の因子"
     if cand["rental"] is True:
         return "貸せる"
     if cand["rental"] is None:
@@ -895,6 +973,82 @@ def stale_note(checked, today, stale_days):
 
 
 # ---------------------------------------------------------------------------
+# 個体の呼び方（2026-12-19 ユーザー「自分の○○因子 ＋ ○○さんの○○因子 みたいな表示が良い」
+#   →「「○○因子」には、キャラ名と赤因子の名前を使うのがいいかもしれない。」）
+# ---------------------------------------------------------------------------
+# 「○行目」「個体ID」でなく、「自分のキャラA（長距離因子）」「<名前>さんのキャラC（芝因子）」の形で出す。
+# キャラ名は衣装を外した名前。赤因子は、その個体の本人の赤因子のうち★がいちばん多いもの（同じ★なら読んだ順）。
+# 赤因子が無い個体は「自分のキャラA」だけ。それでも同じ呼び方が複数あるときは、まず赤の★を添え（「長距離因子★3」）、
+# それでも同じなら ①②… を付ける。
+
+def short_chara(name):
+    """衣装つきのキャラ名「[衣装]キャラ」「【衣装】キャラ」から、キャラ名だけを取り出す。"""
+    return re.sub(r"^\s*(\[[^\]]*\]|【[^】]*】|［[^］]*］)\s*", "", name or "").strip()
+
+
+def label_factor(ind):
+    """呼び方に使う赤因子（本人の赤因子で★がいちばん多いもの、同じ★なら読んだ順）。無ければ None。"""
+    cands = [(k, f) for k, f in enumerate(ind["own"]) if f["type"] == "赤" and f.get("stars")]
+    if not cands:
+        return None
+    return max(cands, key=lambda kf: (kf[1]["stars"], -kf[0]))[1]
+
+
+def owner_text(ind, my_names=()):
+    """持ち主の言い方。自分の因子なら「自分の」、サーバーの因子一覧や共有の因子なら「<名前>さんの」。"""
+    registrant = (ind.get("registrant") or "").strip()
+    if ind["origin"] == ORIGIN_MINE and not ind.get("shared"):
+        return "自分の"
+    if registrant and registrant in my_names:
+        return "自分の"
+    if registrant:
+        return "%sさんの" % registrant
+    return "共有の" if ind["origin"] == ORIGIN_MINE else "サーバーの一覧の"
+
+
+def _call_text(ind, my_names=(), with_stars=False):
+    """呼び方「<持ち主><キャラ名>（<赤因子>因子）」。赤因子が無ければ「<持ち主><キャラ名>」。with_stars で赤の★を添える。"""
+    chara = short_chara(ind.get("chara")) or ind["label"]
+    factor = label_factor(ind)
+    text = owner_text(ind, my_names) + chara
+    if factor is None:
+        return text
+    name = factor["name"] if factor["name"].endswith("因子") else factor["name"] + "因子"
+    return "%s（%s%s）" % (text, name, "★%d" % factor["stars"] if with_stars else "")
+
+
+def assign_display_names(individuals, my_names=()):
+    """個体ごとに ind["display"]（「自分のキャラA（長距離因子）」の形）を付ける。"""
+    groups = {}
+    for ind in individuals:
+        groups.setdefault(_call_text(ind, my_names), []).append(ind)
+    for text, members in groups.items():
+        if len(members) == 1:
+            members[0]["display"] = text
+            continue
+        # 同じ呼び方が複数: 赤の★を添え、それでも同じなら ①②…
+        sub = {}
+        for ind in members:
+            sub.setdefault(_call_text(ind, my_names, with_stars=True), []).append(ind)
+        for label, same in sub.items():
+            for k, ind in enumerate(same, 1):
+                mark = "" if len(same) == 1 else (chr(0x2460 + k - 1) if k <= 20 else "(%d)" % k)
+                ind["display"] = label + mark
+
+
+def display_of(ind):
+    """個体の呼び方。付いていなければ（直接作った個体など）見分け名か個体ID。"""
+    return ind.get("display") or ind["label"]
+
+
+def pair_text(parent_a, cand):
+    """親の組の呼び方「自分のキャラA（長距離因子） ＋ 利用者03さんのキャラC（直線因子）」。1人目の親が無ければ候補だけ。"""
+    if parent_a is None:
+        return display_of(cand)
+    return "%s ＋ %s" % (display_of(parent_a), display_of(cand))
+
+
+# ---------------------------------------------------------------------------
 # 入出力の下回り
 # ---------------------------------------------------------------------------
 
@@ -914,13 +1068,20 @@ def read_text(path):
         raise PlanError("UTF-8 として読めません（%s）。" % path)
 
 
-def load_individuals(root, inventory_paths, sheet_paths):
-    """在庫と因子一覧シートの CSV を読み、個体のリストを返す。"""
+def load_individuals(root, inventory_paths, sheet_paths, my_names=()):
+    """自分の因子の CSV（inventory/my-inventory.csv など）とサーバーの因子一覧シートの CSV を読み、個体のリストを返す。
+    inventory/server/ の下の CSV（Discord で人が添付したもの）は共有の因子として扱う。
+    my_names: サーバーの因子一覧で自分が登録者になっている名前（その個体も「自分の」と呼ぶ）。"""
     individuals = []
     for path in inventory_paths:
-        individuals += parse_inventory_text(read_text(resolve(root, path)), os.path.basename(path))
+        found = parse_inventory_text(read_text(resolve(root, path)), os.path.basename(path))
+        if os.path.basename(os.path.dirname(os.path.normpath(resolve(root, path)))) == SHARED_DIR_NAME:
+            for ind in found:
+                ind["shared"] = True
+        individuals += found
     for path in sheet_paths:
         individuals += parse_sheet_text(read_text(resolve(root, path)), os.path.splitext(os.path.basename(path))[0])
+    assign_display_names(individuals, tuple(my_names))
     return individuals
 
 
@@ -999,7 +1160,9 @@ def _givers_text(givers):
     parts = []
     for g in givers:
         text = "%s %s★%d" % (g["slot"], g["type"], g["stars"])
-        if g.get("confirmed"):
+        if g.get("evo"):
+            text += "（親なので継承進化固有。開始時に確定とみなす・ヒント Lv の決まり方は未確認）"
+        elif g.get("confirmed"):
             text += "（開始時に確定・ヒント Lv%d）" % g["stars"]
         elif g["p"] is None:
             text += "（基礎継承率が無い種類）"
@@ -1026,8 +1189,32 @@ def prepare(config, root, cards=None, skills=None, charas=None):
             cards = []
     # 連続イベントの金など、umasim のスキル欄に無いスキルを本人の入力で足す
     cards = add_card_extra_skills(cards, config.get("card_extra_skills"))
+    # 技能試験の 1 SP あたりの点数の方式（入力の exam_efficiency。2026-12-19 ユーザー）: 点数を、因子で付くヒント Lv で
+    # 取ったときの値（技能試験の点 − 基準の効率 × 消費 SP）に置き換える。計算は scripts/exam_efficiency.py
+    exam_info = None
+    if config.get("exam_efficiency") not in (None, False):  # {} や true は既定のまま使う
+        import exam_efficiency  # 同じフォルダ
+        exam_skills = skills if skills is not None else uma_data.load_converted(root)["skills"]
+        try:
+            reqs_all, exam_info = exam_efficiency.apply_to_requirements(reqs_all, config["exam_efficiency"], exam_skills)
+        except exam_efficiency.ExamError as e:
+            raise PlanError("exam_efficiency: %s" % e)
     # 金（rare）は因子で継承できない（2026-12-16 ユーザー）。技能試験の全スキルの点の CSV に金があっても点数にしない
     rare_keys = set(skill_key(sk["name"]) for sk in skills or [] if sk.get("rarity") == "rare")
+    # 継承進化固有があるスキルの名前（親に置くと継承固有の代わりに継承進化固有になる。2026-12-19 本人）。
+    # 入力の inherit_evo_names が優先。無ければ umasim のデータから引く（データが無ければ空で、そう報告する）
+    evo_note = ""
+    if config.get("inherit_evo_names") is not None:
+        evo_keys = set(skill_key(n) for n in config["inherit_evo_names"])
+    else:
+        evo_skills = skills
+        if evo_skills is None:
+            try:
+                evo_skills = uma_data.load_converted(root)["skills"]
+            except uma_data.DataError:
+                evo_skills = []
+                evo_note = "umasim のデータが無いので、継承進化固有がある緑因子を見分けていない（親に置いても継承固有として数えた）"
+        evo_keys = set(skill_key(n) for n in uma_data.inherit_evo_names(evo_skills))
     deck_keys = set()
     deck_ids = set()
     if config.get("deck_csv"):
@@ -1059,44 +1246,173 @@ def prepare(config, root, cards=None, skills=None, charas=None):
         else:
             # デッキで取れる（予算に入らず因子に回した）スキルも、継承率とレンタルの点数には入れる（2026-12-15 ユーザー）。
             # サポカ提案だけは、既定でこの印のスキルを外す（デッキで既にヒントがあるため）
-            reqs.append(dict(r, key=key, deck=key in deck_keys))
-    individuals = load_individuals(root, config.get("inventory", []), config.get("server_sheets", []))
+            reqs.append(dict(r, key=key, deck=key in deck_keys, evo_on_parent=key in evo_keys))
+    individuals = load_individuals(root, config.get("inventory", []), config.get("server_sheets", []), config.get("my_names") or [])
     by_key = {i["key"]: i for i in individuals}
 
     def pick(name):
         if not config.get(name):
             return None
         if config[name] not in by_key:
-            raise PlanError("%s の「%s」が在庫・因子一覧のどちらにもありません。check-inventory / check-sheet で"
+            raise PlanError("%s の「%s」が自分の因子・サーバーの因子一覧のどちらにもありません。check-inventory / check-sheet で"
                             "キーを確かめてください。" % (name, config[name]))
         return by_key[config[name]]
 
     def pick_key(key):
         if key not in by_key:
-            raise PlanError("farm の parents の「%s」が在庫・因子一覧のどちらにもありません。check-inventory / check-sheet で"
+            raise PlanError("farm の parents の「%s」が自分の因子・サーバーの因子一覧のどちらにもありません。check-inventory / check-sheet で"
                             "キーを確かめてください。" % key)
         return by_key[key]
 
     # サポカ提案に使う要件: exclude_deck_skills（既定 true）なら、デッキで取れるスキルを外す
     exclude_deck = config.get("exclude_deck_skills", True)
     card_reqs = [r for r in reqs if not (exclude_deck and r["deck"])]
-    return {"reqs": reqs, "card_reqs": card_reqs, "skipped": skipped, "individuals": individuals, "parent_a": pick("parent_a"),
-            "parent_b": pick("parent_b"), "deck_ids": deck_ids, "cards": cards, "lower_map": gold_lower_map(skills),
-            "scenario_score": scenario_score, "charas": charas or [], "lineage": lineage_map(skills),
+    parent_a, parent_b = pick("parent_a"), pick("parent_b")
+    check_parent_pair(parent_a, parent_b, "parent_a と parent_b")
+    farm_keys = ((config.get("farm") or {}).get("parents") or []) if isinstance(config.get("farm"), dict) else []
+    if len(farm_keys) >= 2:
+        check_parent_pair(pick_key(farm_keys[0]), pick_key(farm_keys[1]), "farm の parents")
+    return {"reqs": reqs, "card_reqs": card_reqs, "skipped": skipped, "individuals": individuals, "parent_a": parent_a,
+            "parent_b": parent_b, "deck_ids": deck_ids, "cards": cards, "lower_map": gold_lower_map(skills),
+            "scenario_score": scenario_score, "charas": charas or [], "lineage": lineage_map(skills), "evo_note": evo_note,
+            "exam_info": exam_info,
             "farm_parents": [pick_key(k) for k in ((config.get("farm") or {}).get("parents") or [])
                              ] if isinstance(config.get("farm"), dict) else []}
 
 
+def chara_key(name):
+    """キャラ名をそろえる（NFKC・前後の空白・衣装の [..] を外す。affinity.normalize_name と同じ形）。"""
+    text = unicodedata.normalize("NFKC", name or "").strip()
+    return re.sub(r"^\[[^\]]*\]\s*", "", text)
+
+
+def same_chara(a, b):
+    """2つの個体が同じキャラか（キャラが分からない個体は同じとみなさない）。"""
+    ka, kb = chara_key(a.get("chara")), chara_key(b.get("chara"))
+    return bool(ka) and ka == kb
+
+
+def check_parent_pair(a, b, what):
+    """2人の親に同じキャラは置けない。同じならわけを添えて PlanError。"""
+    if a is not None and b is not None and same_chara(a, b):
+        raise PlanError("%s が同じキャラ（%s）です。2人の親に同じキャラを置くことはできないので、どちらかを別のキャラの個体にしてください"
+                        "（祖になら同じキャラを置けます）。" % (what, chara_key(a.get("chara"))))
+
+
+def ability_slots(value):
+    """入力の ability から、相性アビリティのある枠の集合を作る。
+    省いたとき・true・「あり」は全枠あり（既定。2026-12-19 ユーザー「相性アビリティはデフォルトでONです」）。
+    false・「なし」は全枠なし。枠の名前の一覧なら、その枠だけ。"""
+    if value is None or value is True or value in ("あり", "有り"):
+        return set(SLOTS)
+    if value is False or value in ("なし", "無し"):
+        return set()
+    if isinstance(value, str):
+        value = [value]
+    unknown = [v for v in value if v not in SLOTS]
+    if unknown:
+        raise PlanError("ability の「%s」は枠の名前ではありません（%s）。true・false か、枠の名前の一覧にしてください。"
+                        % ("・".join(str(u) for u in unknown), "・".join(SLOTS)))
+    return set(value)
+
+
+def ability_text(slots):
+    """相性アビリティの有無の表示（報告用）。"""
+    if len(slots) == len(SLOTS):
+        return "全枠あり（+%d。既定）" % ABILITY_BONUS
+    if not slots:
+        return "なし（本人の指定。+0）"
+    return "%s だけあり（+%d。本人の指定）" % ("・".join(s for s in SLOTS if s in slots), ABILITY_BONUS)
+
+
 def scenarios_of(config):
-    """相性値の前提の一覧。無ければ「相性値0」の1つ。入力に無い枠は 0。"""
-    scenarios = config.get("scenarios") or [{"name": "相性値0（本人の値が無いときの仮）", "affinity": {}}]
+    """相性値の前提の一覧。無ければ「相性値0」の1つ。入力に無い枠は 0。相性アビリティは既定で全枠あり。
+
+    計算した相性値（affinity_calc）の前提は run が calc_scenario で足す（表を読むので、ここでは作らない）。"""
+    user = bool(config.get("scenarios"))
+    scenarios = config.get("scenarios") or [{"name": ZERO_SCENARIO_NAME, "affinity": {}}]
     out = []
     for sc in scenarios:
         aff = {s: float(sc.get("affinity", {}).get(s, 0)) for s in SLOTS}
         missing = [s for s in SLOTS if s not in sc.get("affinity", {})]
-        out.append({"name": sc.get("name", "前提"), "affinity": aff, "ability": set(sc.get("ability", [])),
-                    "missing": missing, "from": sc.get("from", "")})
+        # 前提ごとの ability > 入力全体の ability > 既定（全枠あり）
+        ability = ability_slots(sc["ability"] if "ability" in sc else config.get("ability"))
+        out.append({"name": sc.get("name", "前提"), "affinity": aff, "ability": ability,
+                    "missing": missing, "from": sc.get("from", ""), "kind": KIND_USER if user else KIND_ZERO, "notes": []})
     return out
+
+
+def _wins_lookup(g1_wins, slot_key, ind_key):
+    """g1_wins から勝ち鞍を引く。枠の名前（今の組だけ）が先、無ければ個体のキー。どちらも無ければ None。"""
+    if slot_key and slot_key in g1_wins:
+        return g1_wins[slot_key]
+    if ind_key and ind_key in g1_wins:
+        return g1_wins[ind_key]
+    return None
+
+
+def family_for(parent_a, parent_b, g1_wins, slot_keys_for_b=True):
+    """親の組から、6枠のキャラと追加で勝ったG1 を作る（affinity.family_wins に渡す形）。
+
+    追加の勝ち鞍のキー: 枠の名前（親1〜祖4。今の組だけに効く）か、個体のキー（その個体の勝ち鞍）・「<キー>#親1」「<キー>#親2」（その個体の親の勝ち鞍）。
+    レンタルの候補を2人目に入れるときは、枠の名前の 親2・祖3・祖4 は今の parent_b のものなので使わない（slot_keys_for_b=False）。"""
+    family, wins = {}, {}
+    for parent, names, slot_ok in ((parent_a, PARENT_SLOTS["A"], True), (parent_b, PARENT_SLOTS["B"], slot_keys_for_b)):
+        if parent is None:
+            continue
+        family[names[0]] = parent.get("chara", "")
+        wins[names[0]] = _wins_lookup(g1_wins, names[0] if slot_ok else None, parent["key"])
+        charas = parent.get("parent_charas") or ["", ""]
+        for k in range(2):
+            family[names[k + 1]] = charas[k]
+            wins[names[k + 1]] = _wins_lookup(g1_wins, names[k + 1] if slot_ok else None, "%s#親%d" % (parent["key"], k + 1))
+    return family, {k: v for k, v in wins.items() if v is not None}
+
+
+def calc_scenario(config, prep, root):
+    """計算した相性値の前提（affinity_calc。umaishow の表・ツール集シートの足し方・G1 込み）と、候補ごとの計算の関数を作る。
+
+    G1 は「負けたレースはない」前提で、各キャラの育成目標の G1（umasim の goal_race.txt）を全部勝ったものとし、
+    入力の extra_g1_wins（古い名前 g1_wins）の追加の勝ち鞍を足す。
+    表が無いときは (None, None, 理由) を返し、止めない（報告に理由を出す）。"""
+    import affinity  # 循環の import を避けるため、ここで読む（affinity.py が factor_plan を読んでいる）
+    trainee = config.get("trainee")
+    if not trainee:
+        raise PlanError("affinity_calc を使うときは、育成ウマ娘の trainee を書いてください（例 \"trainee\": \"[衣装]キャラ\"）。")
+    table = config.get("_affinity_table") or affinity.load_table(root)
+    if table is None:
+        return None, None, ("計算した相性値は出していません（相性の表がありません。python scripts/affinity.py fetch で取ってくると出ます）")
+    extra_input = config.get("extra_g1_wins") if config.get("extra_g1_wins") is not None else config.get("g1_wins")
+    g1_wins = {k: affinity.race_set(v) for k, v in (extra_input or {}).items()}
+    if "_affinity_goals" in config:
+        goal_map = config["_affinity_goals"]  # テスト用（affinity.build_goal_map の形）
+    else:
+        goal_map = affinity.load_goal_map(root, prep.get("charas") or None)
+    family, extra = family_for(prep["parent_a"], prep["parent_b"], g1_wins)
+    wins, missing = affinity.family_wins(goal_map, family, extra)
+    try:
+        slots = affinity.slot_affinities(table, trainee, family, wins)
+    except affinity.AffinityError as e:
+        raise PlanError(str(e))
+    notes = [affinity.goal_note(goal_map)]
+    for slot in SLOTS:
+        for u in slots[slot]["unknown"]:
+            notes.append("%s の %s → 0 として計算" % (slot, u))
+    if missing:
+        notes.append("育成目標のデータに無いキャラ（その枠は追加の勝ち鞍だけで数えた）: %s" % "・".join(missing))
+    g1_text = "・".join("%s +%d" % (s, slots[s]["g1"]) for s in SLOTS if slots[s]["g1"])
+    sc = {"name": CALC_SCENARIO_NAME, "affinity": {s: float(slots[s]["total"]) for s in SLOTS},
+          "ability": ability_slots(config.get("ability")), "missing": [],
+          "from": "scripts/affinity.py で計算（%s。G1 の加算: %s）" % (affinity.table_note(table), g1_text or "なし"),
+          "kind": KIND_CALC, "notes": notes, "calc_slots": slots}
+
+    def calc_for(cand):
+        fam, ex = family_for(prep["parent_a"], cand, g1_wins, slot_keys_for_b=False)
+        w, _missing = affinity.family_wins(goal_map, fam, ex)
+        got = affinity.slot_affinities(table, trainee, fam, w)
+        return {s: float(got[s]["total"]) for s in SLOTS}
+
+    return sc, calc_for, ""
 
 
 def run(config, root, cards=None, today=None, skills=None, charas=None):
@@ -1111,9 +1427,25 @@ def run(config, root, cards=None, today=None, skills=None, charas=None):
     out = {"scenarios": [], "skipped": prep["skipped"], "requirements": reqs, "expected_hint_level": hint_lv,
            "parent_a": prep["parent_a"]["key"] if prep["parent_a"] else None,
            "parent_b": prep["parent_b"]["key"] if prep["parent_b"] else None,
-           "scenario_score": prep["scenario_score"],
+           "parent_a_display": display_of(prep["parent_a"]) if prep["parent_a"] else None,
+           "parent_b_display": display_of(prep["parent_b"]) if prep["parent_b"] else None,
+           "scenario_score": prep["scenario_score"], "evo_note": prep.get("evo_note", ""),
+           "exam_info": prep.get("exam_info"),
            "star_scores": star_scores(prep["individuals"], reqs, prep["scenario_score"])}
-    for sc in scenarios_of(config):
+    scenarios = scenarios_of(config)
+    calc_for = None
+    if config.get("affinity_calc"):
+        # 計算した相性値: 本人の値があればその後ろに並べ（本人の値が先）、無ければ「相性値0」の前に置く
+        calc_sc, calc_for, note = calc_scenario(config, prep, root)
+        out["affinity_calc_note"] = note
+        if calc_sc:
+            scenarios = scenarios + [calc_sc] if config.get("scenarios") else [calc_sc] + scenarios
+    if prep["parent_a"] is not None:
+        # 2人の親に同じキャラは置けないので、親1 と同じキャラの個体はレンタル・2人目の親の候補から外す
+        same = [display_of(c) for c in candidates if c["key"] != prep["parent_a"]["key"] and same_chara(c, prep["parent_a"])]
+        if same:
+            out["same_chara_note"] = "1人目の親と同じキャラなので、2人目の親の候補から外した個体: %s" % "・".join(same)
+    for sc in scenarios:
         slots = pair_slots(prep["parent_a"], prep["parent_b"])
         table = inheritance_table(slots, reqs, sc["affinity"], sc["ability"])
         if config.get("suggest_cards", True):
@@ -1129,12 +1461,22 @@ def run(config, root, cards=None, today=None, skills=None, charas=None):
             ancestors = ancestor_counts(fp[0], fp[1]) if prep["farm_parents"] else {}
             farm = farm_plan(prep["cards"], prep["charas"], reqs, table, owned, prep["lineage"], farm_opts, ancestors)
         rentals, _now = recommend_rentals(candidates, prep["parent_a"], prep["parent_b"], reqs, sc["affinity"],
-                                          sc["ability"], config.get("candidate_affinity") or {})
+                                          sc["ability"], config.get("candidate_affinity") or {},
+                                          calc_for if sc["kind"] == KIND_CALC else None)
         for r in rentals:
             r["group"] = candidate_group(r["candidate"])
+            r["pair"] = pair_text(prep["parent_a"], r["candidate"])
             r["stale"] = stale_note(r["candidate"]["checked"], today, stale_days)
+        aptitude = None
+        if config.get("aptitude"):
+            # 適性（S になる確率・勝てるレース）。この組・この相性値の前提のまま計算する（scripts/factor_aptitude.py）
+            import factor_aptitude  # 同じフォルダ。factor_aptitude が factor_plan を読むので、ここで読む
+            try:
+                aptitude = factor_aptitude.compute(config["aptitude"], slots, sc["affinity"], sc["ability"], root)
+            except factor_aptitude.AptitudeError as e:
+                raise PlanError("aptitude: %s" % e)
         out["scenarios"].append({"scenario": sc, "table": table, "total_miss_value": total_value(reqs, table),
-                                 "cards": card_results, "rentals": rentals, "farm": farm})
+                                 "cards": card_results, "rentals": rentals, "farm": farm, "aptitude": aptitude})
     return out
 
 
@@ -1211,13 +1553,28 @@ def render_markdown(result, config, top=20, detail_top=3):
     out = ["# 親の組の継承率・おすすめのサポカ・レンタルのおすすめ", "",
            "- 値は、継承2回と実体どうしを独立とし、各回の2パターンからの選択を含まない**控えめな値**（実際より継承しにくく出る）。",
            "- 継承1回の確率 = 基礎継承率 × (100 + 相性アビリティなら 10 + 枠の相性値) / 100（1 を超えたら 1 で止める）。"
+           "相性アビリティは、無いと言われない限りあり（+10）で計算している。"
            "基礎継承率は一般に知られている値（白 3/6/9%・緑 5/10/15%・赤 1/3/5%・レース 1/2/3%）。"
-           "ただし親の本人の枠（親1・親2）の緑（継承固有）は抽選でなく育成開始時に確定（ヒント Lv ＝ 緑の★）。祖の緑は抽選のまま。",
-           "- 1人目の親: %s ／ 2人目の親: %s" % (result["parent_a"] or "なし", result["parent_b"] or "なし（レンタルで探す）")]
+           "ただし親の本人の枠（親1・親2）の緑（継承固有）は抽選でなく育成開始時に確定（ヒント Lv ＝ 緑の★）。祖の緑は抽選のまま。"
+           "継承進化固有がある緑は、親に置くと継承進化固有になり（その親からは継承固有は来ない）、祖に置くと継承固有のまま。",
+           "- 1人目の親: %s ／ 2人目の親: %s" % (result.get("parent_a_display") or "なし",
+                                              result.get("parent_b_display") or "なし（レンタルで探す）")]
     if result["expected_hint_level"] is not None:
         src = (config.get("hint_level_distribution") or {}).get("source", "")
         out.append("- 継承で付くヒント Lv の期待値: %.2f（本人のコピーの表から%s。点数の式には入れていない）"
                    % (result["expected_hint_level"], "・" + src if src else ""))
+    if result.get("evo_note"):
+        out.append("- " + result["evo_note"])
+    if result.get("exam_info"):
+        # 技能試験の 1 SP あたりの点数の方式（scripts/exam_efficiency.py）。点数＝値で並べたことを書く
+        ei = result["exam_info"]
+        out.append("- 技能試験の点数は「値（基準との差×SP）」で数えた: 値 = 技能試験の点 − 基準の効率 × 消費 SP"
+                   "（因子で付くヒント Lv%d・%s で取ったとき。値が 0 以下のスキルは外した）。%s。元の技能試験の点は"
+                   "要件の表（.継承率.csv の「技能試験の点」）に並べた。" % (ei["factor_hint_level"], ei["knowledge"], ei["baseline_text"]))
+    if result.get("affinity_calc_note"):
+        out.append("- " + result["affinity_calc_note"])
+    if result.get("same_chara_note"):
+        out.append("- " + result["same_chara_note"])
     if result["skipped"]:
         out.append("- 点数から外した要件: " + "、".join("%s（%s）" % (s["skill"], s["reason"]) for s in result["skipped"]))
     stars = [r for r in result.get("star_scores", []) if r["score"] > 0]
@@ -1229,7 +1586,7 @@ def render_markdown(result, config, top=20, detail_top=3):
     rows = []
     for i, r in enumerate(stars[:top], 1):
         c = r["candidate"]
-        rows.append([i, c["label"], c["chara"], "%.2f" % r["score"], "%.2f" % r["own_score"],
+        rows.append([i, display_of(c), c["chara"], "%.2f" % r["score"], "%.2f" % r["own_score"],
                      "、".join("%s %s★%d（%.4g）" % (p["who"], p["skill"], p["stars"], p["value"]) for p in r["parts"][:5]),
                      "" if r["grandparents_found"] else "祖が引けていない"])
     out.append(md_table(["順", "個体", "キャラ", "点数", "うち本人", "主な因子", "注意"], rows) if rows else "点数の付く因子を持つ個体はありません。")
@@ -1237,11 +1594,17 @@ def render_markdown(result, config, top=20, detail_top=3):
         sc = sres["scenario"]
         out += ["", "## 相性値の前提: %s" % sc["name"], ""]
         aff_text = "・".join("%s %g" % (s, sc["affinity"][s]) for s in SLOTS)
+        out.append("- 値の出どころ: %s" % sc.get("kind", KIND_USER))
         out.append("- 枠の相性値: %s%s" % (aff_text, "（%s）" % sc["from"] if sc["from"] else ""))
         if sc["missing"]:
             out.append("- 値が無く 0 にした枠: %s" % "・".join(sc["missing"]))
-        if sc["ability"]:
-            out.append("- 相性アビリティ: %s" % "・".join(sorted(sc["ability"])))
+        for note in sc.get("notes") or []:
+            out.append("- " + note)
+        if sc.get("kind") == KIND_CALC:
+            out.append("- 式はツール集シートの足し方（docs/premises/affinity.md の 6-8）。G1 の加算は、育成目標の G1 を全部勝った前提。"
+                       "ゲームの画面や相性値計算シート（本人のコピー）の値があれば、そちらを正とする。"
+                       "レンタルの候補は、候補を2人目の親に入れた組ごとに計算し直している（本人が読んだ candidate_affinity があればそちら）。")
+        out.append("- 相性アビリティ: %s" % ability_text(sc["ability"]))
         out += ["", "### 今の組の継承率（因子化要件のスキルごと）", "",
                 md_table(SKILL_HEADERS, skill_rows(result["requirements"], sres["table"], result["expected_hint_level"])),
                 "", "Σ 点数 × 継承できない確率 = %.4g（小さいほど要件が埋まっている）" % sres["total_miss_value"],
@@ -1257,25 +1620,33 @@ def render_markdown(result, config, top=20, detail_top=3):
                 "凸・ヒントの出やすさ・ヒント Lv は点数に入れていない（スキルを持つかどうかだけ）。"
                 "金は下位の白として数える（「金名→下位」の形で表示）。"
                 + ("タイプ: %s だけ。" % "・".join(config["card_types"]) if config.get("card_types") else ""), ""]
-        for group in ("貸せる", "貸せるか未確認", "自分の在庫"):
+        for group in ("貸せる", "貸せるか未確認", "自分の因子", "共有の因子"):
             items = [r for r in sres["rentals"] if r["group"] == group]
-            out += ["### レンタルのおすすめ: %s（上位 %d）" % (group, top), ""]
+            if group == "共有の因子" and not items:
+                continue
+            # 自分の因子・共有の因子は借りるのでなく、2人目の親にする候補
+            kind = "レンタルのおすすめ" if group in ("貸せる", "貸せるか未確認") else "2人目の親のおすすめ"
+            out += ["### %s: %s（上位 %d）" % (kind, group, top), ""]
             if not items:
                 out += ["候補はありません。", ""]
                 continue
             rows = []
             for i, r in enumerate(items[:top], 1):
                 c = r["candidate"]
-                rows.append([i, c["label"], c["chara"], "%.4g" % r["gain"],
+                rows.append([i, r["pair"], c["chara"], "%.4g" % r["gain"],
                              "、".join("%s %s→%s" % (m["skill"], _pct(m["p_any_now"]), _pct(m["p_any_new"]))
                                       for m in r["improved"][:5]),
                              c["registrant"], c["friend_id"], c["checked"], "・".join(x for x in (r["stale"], c["parent_note"]) if x)])
-            out += [md_table(["順", "個体", "キャラ", "差分", "上がるスキル（1回以上継承できる確率）", "登録者", "フレンドID", "確認日", "注意"], rows), ""]
+            out += [md_table(["順", "組（1人目の親 ＋ 2人目の親）" if result.get("parent_a") else "2人目の親", "2人目のキャラ", "差分",
+                                  "上がるスキル（1回以上継承できる確率）", "登録者", "フレンドID", "確認日", "注意"], rows), ""]
+        if sres.get("aptitude"):
+            import factor_aptitude  # 同じフォルダ
+            out += [factor_aptitude.render_markdown(sres["aptitude"], "今の組の適性（S になる確率・勝てるレース）", "###"), ""]
         if sres.get("farm"):
             out += _farm_markdown(sres["farm"])
-        best = [r for r in sres["rentals"] if r["group"] != "自分の在庫"][:detail_top]
+        best = [r for r in sres["rentals"] if r["group"] != "自分の因子"][:detail_top]
         for r in best:
-            out += ["#### %s を2人目の親にしたときの継承率" % r["candidate"]["label"], "",
+            out += ["#### %s の組の継承率" % r["pair"], "",
                     md_table(SKILL_HEADERS, skill_rows(result["requirements"], r["table"], result["expected_hint_level"])), ""]
     return "\n".join(out)
 
@@ -1284,14 +1655,18 @@ def write_outputs(result, base):
     """CSV（継承率・サポカ・レンタル）と JSON を、入力の隣に書く。"""
     with io.open(base + ".継承率.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["相性値の前提", "組", "スキル", "点数", "与える実体", "1回以上継承できる確率", "継承できない確率"])
+        # 技能試験の 1 SP あたりの点数の方式では、点数＝値。元の技能試験の点と消費 SP を後ろの2列に並べる（それ以外は空）
+        w.writerow(["相性値の前提", "組", "スキル", "点数", "与える実体", "1回以上継承できる確率", "継承できない確率",
+                    "技能試験の点", "消費SP"])
         for sres in result["scenarios"]:
-            tables = [("今の組", sres["table"])] + [(r["candidate"]["key"], r["table"]) for r in sres["rentals"][:10]]
+            tables = [("今の組", sres["table"])] + [(r["pair"], r["table"]) for r in sres["rentals"][:10]]
             for label, table in tables:
                 for r in sorted(result["requirements"], key=lambda x: -x["score"]):
                     t = table[r["key"]]
                     w.writerow([sres["scenario"]["name"], label, r["skill"], r["score"], _givers_text(t["givers"]),
-                                "%.6f" % t["p_any"], "%.6f" % t["p_miss"]])
+                                "%.6f" % t["p_any"], "%.6f" % t["p_miss"],
+                                "" if r.get("exam_points") is None else r["exam_points"],
+                                "" if r.get("exam_sp") is None else r["exam_sp"]])
     with io.open(base + ".サポカ.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["相性値の前提", "順", "サポカID", "サポカ", "タイプ", "レア", "凸", "凸の出どころ", "点数",
@@ -1319,39 +1694,46 @@ def write_outputs(result, base):
                                                             m["value"]) for m in e["new"])])
     with io.open(base + ".レンタル.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["相性値の前提", "欄", "順", "キー", "個体", "キャラ", "差分", "上がるスキル", "登録者", "フレンドID",
+        w.writerow(["相性値の前提", "欄", "順", "キー", "組（1人目の親 ＋ 2人目の親）", "2人目のキャラ", "差分", "上がるスキル", "登録者", "フレンドID",
                     "確認日", "注意", "候補の相性値を使った"])
         for sres in result["scenarios"]:
             rank = {}
             for r in sres["rentals"]:
                 rank[r["group"]] = rank.get(r["group"], 0) + 1
                 c = r["candidate"]
-                w.writerow([sres["scenario"]["name"], r["group"], rank[r["group"]], c["key"], c["label"], c["chara"],
+                w.writerow([sres["scenario"]["name"], r["group"], rank[r["group"]], c["key"], r["pair"], c["chara"],
                             "%.6f" % r["gain"], " / ".join("%s=%.6f" % (m["skill"], m["value"]) for m in r["improved"]),
                             c["registrant"], c["friend_id"], c["checked"],
-                            "・".join(x for x in (r["stale"], c["parent_note"]) if x), "1" if r["affinity_from_candidate"] else ""])
+                            "・".join(x for x in (r["stale"], c["parent_note"]) if x),
+                            "1" if r["affinity_from_candidate"] else ("計算" if r.get("affinity_calc") else "")])
     with io.open(base + ".因子の点数.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["順", "キー", "個体", "キャラ", "点数", "うち本人", "祖が引けた", "因子ごとの点数"])
         for i, r in enumerate(result.get("star_scores", []), 1):
             c = r["candidate"]
-            w.writerow([i, c["key"], c["label"], c["chara"], "%.2f" % r["score"], "%.2f" % r["own_score"],
+            w.writerow([i, c["key"], display_of(c), c["chara"], "%.2f" % r["score"], "%.2f" % r["own_score"],
                         "1" if r["grandparents_found"] else "",
                         " / ".join("%s %s★%d=%.4g" % (p["who"], p["skill"], p["stars"], p["value"]) for p in r["parts"])])
     slim = {
-        "parent_a": result["parent_a"], "parent_b": result["parent_b"], "requirements": result["requirements"],
+        "parent_a": result["parent_a"], "parent_b": result["parent_b"],
+        "parent_a_display": result.get("parent_a_display"), "parent_b_display": result.get("parent_b_display"),
+        "requirements": result["requirements"],
         "skipped": result["skipped"], "expected_hint_level": result["expected_hint_level"],
-        "star_scores": [{"key": r["candidate"]["key"], "score": r["score"], "own_score": r["own_score"],
+        "affinity_calc_note": result.get("affinity_calc_note", ""),
+        "exam_info": result.get("exam_info"),
+        "star_scores": [{"key": r["candidate"]["key"], "display": display_of(r["candidate"]), "score": r["score"], "own_score": r["own_score"],
                          "grandparents_found": r["grandparents_found"]} for r in result.get("star_scores", [])[:100]],
         "scenarios": [{
             "name": s["scenario"]["name"], "affinity": s["scenario"]["affinity"],
-            "ability": sorted(s["scenario"]["ability"]), "missing": s["scenario"]["missing"],
+            "kind": s["scenario"].get("kind"), "from": s["scenario"].get("from", ""), "notes": s["scenario"].get("notes") or [],
+            "ability": [x for x in SLOTS if x in s["scenario"]["ability"]], "missing": s["scenario"]["missing"],
             "table": s["table"], "total_miss_value": s["total_miss_value"],
             "cards": s["cards"][:50],
             "farm": ({"picks": [{k: e[k] for k in ("card_id", "name", "gain", "new")} for e in s["farm"]["picks"]],
                       "charas": s["farm"]["charas"], "covered_value": s["farm"]["covered_value"]} if s.get("farm") else None),
-            "rentals": [{"key": r["candidate"]["key"], "group": r["group"], "gain": r["gain"],
+            "rentals": [{"key": r["candidate"]["key"], "pair": r["pair"], "group": r["group"], "gain": r["gain"],
                          "improved": r["improved"], "stale": r["stale"]} for r in s["rentals"][:50]],
+            "aptitude": s.get("aptitude"),
         } for s in result["scenarios"]],
     }
     with io.open(base + ".result.json", "w", encoding="utf-8") as f:
@@ -1363,13 +1745,13 @@ def write_outputs(result, base):
 # ---------------------------------------------------------------------------
 
 def render_individuals(individuals):
-    """個体の一覧（キー・キャラ・レンタル・因子の数・祖の注意）。"""
+    """個体の一覧（キー・呼び方・キャラ・レンタル・因子の数・祖の注意）。キーは入力の parent_a などに書く値。"""
     rows = []
     for i in individuals:
-        rental = {True: "貸せる", False: "貸さない", None: "未確認"}[i["rental"]] if i["origin"] != "在庫" else ""
-        rows.append([i["key"], i["chara"], rental, len(i["own"]),
+        rental = {True: "貸せる", False: "貸さない", None: "未確認"}[i["rental"]] if i["origin"] != ORIGIN_MINE else ""
+        rows.append([i["key"], display_of(i), i["chara"], rental, len(i["own"]),
                      "・".join(str(len(p)) if p is not None else "?" for p in i["parents"]), i["checked"], i["parent_note"]])
-    return md_table(["キー", "キャラ", "レンタル", "本人の因子", "親1・親2 の因子", "確認日", "注意"], rows)
+    return md_table(["キー", "呼び方", "キャラ", "レンタル", "本人の因子", "親1・親2 の因子", "確認日", "注意"], rows)
 
 
 def main(argv=None, root=None):
@@ -1383,7 +1765,7 @@ def main(argv=None, root=None):
     p_fetch.add_argument("--tab", help="取るタブの名前（既定は設定の全部）")
     p_cs = sub.add_parser("check-sheet", help="因子一覧シートの CSV を読めるか確かめる")
     p_cs.add_argument("paths", nargs="+")
-    p_ci = sub.add_parser("check-inventory", help="在庫の CSV の個体の一覧を出す")
+    p_ci = sub.add_parser("check-inventory", help="自分の因子の CSV の個体の一覧を出す")
     p_ci.add_argument("paths", nargs="+")
     p_run = sub.add_parser("run", help="入力の JSON から計算する")
     p_run.add_argument("config", help="入力の JSON のパス")

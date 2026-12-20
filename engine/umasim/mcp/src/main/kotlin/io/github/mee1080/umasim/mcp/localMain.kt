@@ -273,7 +273,8 @@ fun runMeasureCli(requestFile: File, defaultThreads: Int, out: PrintStream = Sys
     val stem = requestFile.path.removeSuffix(".json")
     if (spec.estimateOnly) {
         val estimate = estimateMeasure(spec)
-        val msPerRace = if (spec.targets.isNotEmpty()) sampleMsPerRace(spec) else null
+        // 【派生版で変更】2026-12-19: 適性・ステータスだけでも1レースの時間の目安を出す
+        val msPerRace = if (spec.targets.isNotEmpty() || spec.variants.isNotEmpty()) sampleMsPerRace(spec) else null
         val json = buildJsonObject {
             put("estimate", estimate.toJson(msPerRace, threads))
             put("conditions", spec.conditionsJson(threads))
@@ -281,12 +282,14 @@ fun runMeasureCli(requestFile: File, defaultThreads: Int, out: PrintStream = Sys
         out.println(prettyJson.encodeToString(JsonObject.serializer(), json))
         return 0
     }
-    if (spec.targets.isEmpty()) {
-        System.err.println("測るスキルがありません")
+    // 【派生版で変更】2026-12-19: 適性・ステータスの比べがあれば、測るスキルが無くても回す
+    if (spec.targets.isEmpty() && spec.variants.isEmpty()) {
+        System.err.println("測るスキル・適性・ステータスがありません")
         return 2
     }
     val total = estimateMeasure(spec).totalRaces
-    System.err.println("測定を始めます: スキル ${spec.targets.size} 本・レース $total 回・並列 $threads")
+    // 【派生版で変更】適性・ステータスの数も出す
+    System.err.println("測定を始めます: スキル ${spec.targets.size} 本・適性とステータス ${spec.variants.size} 件・レース $total 回・並列 $threads")
     var lastPercent = -1
     val outcome = runBlocking {
         measureSkillStrength(spec, threads) { done, all ->
@@ -302,6 +305,11 @@ fun runMeasureCli(requestFile: File, defaultThreads: Int, out: PrintStream = Sys
     outcome.results.take(20).forEach { r ->
         val ci = r.ci95Half?.let { " ±%.4f".format(it) } ?: ""
         out.println("%-24s %+.4f 秒%s  発動 %.0f%%".format(r.skill.name, r.meanSeconds, ci, r.activatedRate * 100))
+    }
+    // 【派生版で追加】2026-12-19: 適性・ステータスの比べ（入力の順）
+    outcome.variantResults.forEach { r ->
+        val ci = r.ci95Half?.let { " ±%.4f".format(it) } ?: ""
+        out.println("%-24s %+.4f 秒%s".format(r.variant.label, r.meanSeconds, ci))
     }
     return 0
 }
@@ -400,18 +408,22 @@ fun runStaminaCli(requestFile: File, defaultThreads: Int, out: PrintStream = Sys
     System.err.println("終わりました: ${outcome.elapsedMs} ms。書いたファイル: ${files.joinToString { it.path }}")
     // 画面には要点だけを Markdown の表で出す（CI95 などは書いたファイルに入っている）
     outcome.results.forEach { value ->
-        out.println("スタミナ ${value.stamina}・スタミナデバフ ${value.debuffPercent}%（${spec.count} 回）")
-        out.println("| 状況 | 最大スパート率 | 完走率 | 温存率 | 温存の平均m | 平均タイム | 足りた場合 | 遅れ（全部） | 遅れ（最大スパートでない回） | 掛かり秒 | 争い秒 | 重なり秒 |")
-        out.println("|---|---|---|---|---|---|---|---|---|---|---|---|")
+        // 【派生版で変更】2026-12-19: 比べる組（compare_sets）があれば組の名前も出す
+        val setText = if (spec.compareSets.isEmpty()) "" else "【${value.set?.label}】"
+        out.println("${setText}スタミナ ${value.stamina}・スタミナデバフ ${value.debuffPercent}%（${spec.count} 回）")
+        out.println("| 状況 | 最大スパート率 | 完走率 | 温存率 | 温存の平均m | 平均タイム | 足りた場合 | 遅れ（全部） | 遅れ（最大スパートでない回） | 掛かり秒 | 争い秒 | 重なり秒 | 最大HP | 実効HP（名目） | 実効HP（実際） | 要るHP |")
+        out.println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         value.scenarios.forEach { r ->
             val all = "%.4f".format(r.timeLossAll.mean) + (r.timeLossAll.ci95Half?.let { " ±%.4f".format(it) } ?: "")
             val failed = r.timeLossWithoutMaxSpurt?.let { diff ->
                 "%.3f".format(diff.mean) + (diff.ci95Half?.let { " ±%.3f".format(it) } ?: "") + "（${diff.n} 回）"
             } ?: "0 回"
             out.println(
-                "| %s | %.2f%% | %.2f%% | %.1f%% | %.1f | %.3f | %.3f | %s | %s | %.2f | %.2f | %.2f |".format(
+                "| %s | %.2f%% | %.2f%% | %.1f%% | %.1f | %.3f | %.3f | %s | %s | %.2f | %.2f | %.2f | %.0f | %.0f | %.0f | %.0f |".format(
                     r.scenario.label, r.maxSpurt.rate * 100, r.finish.rate * 100, r.staminaKeep.rate * 100, r.staminaKeepDistance,
                     r.meanTime, r.enoughHpMeanTime, all, failed, r.temptationSeconds, r.leadCompetitionSeconds, r.overlapSeconds,
+                    // 【派生版で追加】持久力の使い方（2026-12-19）
+                    r.hp.maxHp.mean, r.hp.effectiveNominal, r.hp.effectiveRealized.mean, r.hp.required.mean,
                 )
             )
         }

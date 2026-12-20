@@ -8,7 +8,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>スタミナが足りるときと、足りないときのタイム</title>
+<title>実効HP と、スタミナが足りないときの遅れ</title>
 <style>
 :root { color-scheme: light; --page: #f7f7f5; --surface: #ffffff; --ink: #191919; --ink2: #666666; --line: #e4e4e2; --enough: #257de0; --usual: #f47230; }
 @media (prefers-color-scheme: dark) {
@@ -40,14 +40,24 @@ table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-nu
 th, td { padding: 6px 7px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--ink2); font-weight: 500; }
 tr.on td { font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; font-size: 14px; color: var(--ink2); background: var(--surface); border: 0; padding: 4px 12px; cursor: pointer; }
+.seg button.on { color: var(--ink); background: var(--line); font-weight: 600; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 </style>
 </head>
 <body>
 <main>
-<h1>スタミナが足りるときと、足りないときのタイム</h1>
+<h1>実効HP と、スタミナが足りないときの遅れ</h1>
 <p class="sub" id="cond"></p>
 <div class="filters" id="filters"></div>
 <div class="tiles" id="tiles"></div>
+<section class="card">
+  <div class="head"><h2>実効HP と平均の遅れ</h2><div class="seg" id="axis"><button data-k="nominal" class="on">名目</button><button data-k="realized">実際</button></div></div>
+  <p class="sub">実効HP ＝ 最大HP ×（1 ＋ 回復 − 持久力消費 − デバフ）。点はスタミナの値、線は回復の組、縦の線は 95%信頼区間です。名目はスキルデータの効果量の合計、実際は発動して満タンで捨てなかった分です</p>
+  <div class="legend" id="setLegend"></div>
+  <div id="ehp"></div><div class="tip"></div>
+</section>
 <section class="card">
   <h2>ゴールタイムの分布</h2>
   <div class="legend"><span><i style="background:var(--enough)"></i>スタミナが必ず足りる場合</span><span><i style="background:var(--usual)"></i>いつもどおり体力が減る場合</span></div>
@@ -71,15 +81,29 @@ const $ = id => document.getElementById(id);
 const pct = (v, d = 1) => (v * 100).toFixed(d) + '%';
 const clock = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
 const uniq = a => [...new Set(a)];
-let cur = cases[0];
+let cur = cases[0], axis = 'nominal';
+const sets = uniq(cases.map(x => x.set));
+// 組ごとの色と点の形（色だけで区別しない）
+const SET_COLORS = ['#257de0', '#f47230', '#2e9e5b', '#9b59d0', '#c0392b', '#7f8c8d'];
+const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'ring', 'cross'];
+const SHAPE_TEXT = ['●', '■', '▲', '◆', '○', '✕'];
+function marker(shape, cx, cy, color, r = 5) {
+  if (shape === 'circle') return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>`;
+  if (shape === 'square') return `<rect x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" fill="${color}"/>`;
+  if (shape === 'triangle') return `<path d="M${cx},${cy - r - 1}L${cx + r + 1},${cy + r}L${cx - r - 1},${cy + r}z" fill="${color}"/>`;
+  if (shape === 'diamond') return `<path d="M${cx},${cy - r - 1}L${cx + r + 1},${cy}L${cx},${cy + r + 1}L${cx - r - 1},${cy}z" fill="${color}"/>`;
+  if (shape === 'ring') return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--surface)" stroke="${color}" stroke-width="2.5"/>`;
+  return `<path d="M${cx - r},${cy - r}L${cx + r},${cy + r}M${cx + r},${cy - r}L${cx - r},${cy + r}" stroke="${color}" stroke-width="2.5"/>`;
+}
 
 // 条件
+const wis = c.debuff_wisdom ? '相手のデバフ ' + Object.entries(c.debuffs).map(([k, v]) => k + '×' + v + '（賢さ ' + (c.debuff_wisdom[k] === 'always' ? '全部当たる' : c.debuff_wisdom[k]) + '）').join('・') : '';
 $('cond').textContent = [c.course.racecourse + ' ' + c.course.course_name, c.course.condition, c.uma.style,
-  'スピード' + c.uma.speed + '・パワー' + c.uma.power + '・根性' + c.uma.guts + '・賢さ' + c.uma.wisdom, cases[0].n.toLocaleString() + '回'].join('　');
+  'スピード' + c.uma.speed + '・パワー' + c.uma.power + '・根性' + c.uma.guts + '・賢さ' + c.uma.wisdom, wis, cases[0].n.toLocaleString() + '回'].filter(Boolean).join('　');
 
 // 選ぶ欄（値が1つだけなら出さない）
 const sel = {};
-[['stamina', 'スタミナ', v => v], ['debuff_percent', '相手のスタミナデバフの合計', v => v ? v + '%' : 'なし']].forEach(([key, label, text]) => {
+[['set', '回復の組', v => v], ['stamina', 'スタミナ', v => v], ['debuff_percent', '相手のスタミナデバフの合計', v => v ? v + '%' : 'なし']].forEach(([key, label, text]) => {
   const values = uniq(cases.map(x => x[key]));
   if (values.length < 2) { sel[key] = { value: values[0] }; return; }
   const l = document.createElement('label'), s = document.createElement('select');
@@ -88,6 +112,12 @@ const sel = {};
   s.onchange = draw;
   $('filters').append(l); sel[key] = s;
 });
+$('axis').querySelectorAll('button').forEach(b => b.onclick = () => {
+  axis = b.dataset.k;
+  $('axis').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  draw();
+});
+$('setLegend').innerHTML = sets.map((s, i) => `<span style="color:${SET_COLORS[i % 6]}">${SHAPE_TEXT[i % 6]}</span><span>${s}</span>`).join(' ');
 
 // 細かい刻みを、見やすい幅にまとめ直す。幅は分布の広がりで決め、全部の条件で同じにする
 function rebin(h, step) {
@@ -151,21 +181,81 @@ function hist(id, keys, colors, names, fmt, stepText) {
   svg.onpointerleave = () => { tip.style.display = 'none'; hl.setAttribute('opacity', 0); };
 }
 
+// 実効HP（横軸）と平均の遅れ（縦軸）。デバフの想定は選んだもの、組ごとに線でつなぐ
+const ehp = x => axis === 'nominal' ? x.hp.effective_hp_nominal : x.hp.effective_hp_realized.mean;
+function scatter() {
+  const box = $('ehp'), tip = box.nextElementSibling;
+  const rows = cases.filter(x => x.debuff_percent === +sel.debuff_percent.value);
+  const xs = rows.map(ehp), lo = rows.map(x => x.time_loss.ci95_low ?? x.time_loss.mean_seconds), hi = rows.map(x => x.time_loss.ci95_high ?? x.time_loss.mean_seconds);
+  const req = rows.map(x => x.hp.required_hp.mean);
+  let x0 = Math.min(...xs, ...req), x1 = Math.max(...xs, ...req);
+  const pad = Math.max((x1 - x0) * 0.08, 20); x0 -= pad; x1 += pad;
+  const y1raw = Math.max(0.05, ...hi), y0 = Math.min(0, ...lo);
+  const yStep = nice(y1raw - y0, 5), y1 = Math.ceil(y1raw / yStep - 1e-9) * yStep;
+  const vw = 900, vh = 320, L = 60, R = 16, T = 18, B = 48;
+  const X = v => L + (v - x0) / (x1 - x0) * (vw - L - R), Y = v => vh - B - (v - y0) / (y1 - y0) * (vh - T - B);
+  let g = '';
+  for (let v = Math.ceil(y0 / yStep - 1e-9) * yStep; v <= y1 + 1e-9; v += yStep) g += `<line x1="${L}" x2="${vw - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(yStep < 0.1 ? 2 : 1)}秒</text>`;
+  const xt = [10, 20, 50, 100, 200, 500].find(v => (x1 - x0) / v <= 8) || 1000;
+  for (let v = Math.ceil(x0 / xt) * xt; v <= x1; v += xt) g += `<text x="${X(v)}" y="${vh - B + 20}" text-anchor="middle">${v}</text>`;
+  g += `<text x="${(L + vw - R) / 2}" y="${vh - 4}" text-anchor="middle">実効HP（${axis === 'nominal' ? '名目' : '実際'}。右ほど多い）</text>`;
+  // 要るHP の目安（体力が減らないレースで使った持久力）の幅を薄く示す
+  const rq = [Math.min(...req), Math.max(...req)];
+  g += `<rect x="${X(rq[0])}" y="${T}" width="${Math.max(2, X(rq[1]) - X(rq[0]))}" height="${vh - T - B}" fill="var(--ink)" opacity=".06"/><text x="${X(rq[1]) + 4}" y="${T + 12}">要るHP の目安</text>`;
+  const pts = [];
+  sets.forEach((s, i) => {
+    const color = SET_COLORS[i % 6], list = rows.filter(x => x.set === s).sort((a, b) => ehp(a) - ehp(b));
+    if (list.length > 1) g += `<path d="${list.map((x, k) => (k ? 'L' : 'M') + X(ehp(x)) + ',' + Y(x.time_loss.mean_seconds)).join('')}" fill="none" stroke="${color}" stroke-width="2"/>`;
+    list.forEach(x => {
+      const cx = X(ehp(x)), l = x.time_loss;
+      if (l.ci95_low != null) g += `<line x1="${cx}" x2="${cx}" y1="${Y(l.ci95_low)}" y2="${Y(l.ci95_high)}" stroke="${color}" stroke-width="1.5"/>`;
+      g += marker(SHAPES[i % 6], cx, Y(l.mean_seconds), color);
+      pts.push({ cx, cy: Y(l.mean_seconds), x });
+    });
+    const last = list[list.length - 1];
+    // 組の名前は線の右端に置く（右に寄りすぎたら左側へ。重ならないよう組ごとに少しずらす）
+    if (last && sets.length > 1) {
+      const lx = X(ehp(last)), end = lx > vw * 0.75;
+      g += `<text class="val" x="${end ? lx - 8 : lx + 8}" y="${Y(last.time_loss.mean_seconds) - 8 - i * 15}" text-anchor="${end ? 'end' : 'start'}">${s}</text>`;
+    }
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${vw} ${vh}" role="img" aria-label="実効HP と平均の遅れ。値は下の表にもあります">${g}</svg>`;
+  const svg = box.firstChild;
+  svg.onpointermove = e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width * vw, my = (e.clientY - r.top) / r.height * vh;
+    const p = pts.reduce((a, b) => Math.hypot(b.cx - mx, b.cy - my) < Math.hypot(a.cx - mx, a.cy - my) ? b : a, pts[0]);
+    if (!p || Math.hypot(p.cx - mx, p.cy - my) > 30) return svg.onpointerleave();
+    const x = p.x;
+    tip.innerHTML = `${x.set}・スタミナ ${x.stamina}<br>実効HP 名目 <b>${Math.round(x.hp.effective_hp_nominal)}</b>・実際 <b>${Math.round(x.hp.effective_hp_realized.mean)}</b><br>平均の遅れ <b>${sec(x.time_loss.mean_seconds)}</b>`;
+    tip.style.display = 'block';
+    const card = box.parentElement.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(e.clientX - card.left + 14, card.width - tip.offsetWidth - 8)) + 'px';
+    tip.style.top = (e.clientY - card.top - tip.offsetHeight - 12) + 'px';
+  };
+  svg.onpointerleave = () => { tip.style.display = 'none'; };
+}
+
 const over = (x, s) => x.loss_at_least.find(v => v.seconds === s);
 const sec = (v, d = 2) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d) + '秒';
+const hp0 = v => Math.round(v).toLocaleString();
 function draw() {
-  cur = cases.find(x => x.stamina === +sel.stamina.value && x.debuff_percent === +sel.debuff_percent.value);
+  cur = cases.find(x => x.set === sel.set.value && x.stamina === +sel.stamina.value && x.debuff_percent === +sel.debuff_percent.value);
   const l = cur.time_loss, tile = (n, v, d) => `<div class="tile"><p class="l">${n}</p><p class="v">${v}</p><p class="d">${d}</p></div>`;
   const ci = o => `95%信頼区間 ${pct(o.rate_ci95_low)}〜${pct(o.rate_ci95_high)}`;
+  const h = cur.hp, n = h.nominal_percent, rz = h.realized;
   $('tiles').innerHTML =
     tile('平均の遅れ', sec(l.mean_seconds), l.ci95_half == null ? '' : `95%信頼区間 ±${sec(l.ci95_half)}`) +
+    tile('実効HP（名目）', hp0(h.effective_hp_nominal), `最大HP ${hp0(h.max_hp.mean)}・回復 ${n.heal.toFixed(1)}%・消費 ${n.drain.toFixed(1)}%・デバフ ${n.debuff.toFixed(1)}%`) +
+    tile('実効HP（実際）', hp0(h.effective_hp_realized.mean), `回復 ${rz.heal_percent.mean.toFixed(1)}%（満タンで捨てた ${rz.heal_wasted_percent.mean.toFixed(1)}%）・デバフ ${rz.debuff_percent.mean.toFixed(1)}%`) +
+    tile('要るHP の目安', hp0(h.required_hp.mean), `体力が減らないレースで使った持久力。10回に9回は ${hp0(h.required_hp_p90)} 以下`) +
     tile('0.5秒以上遅れた回', pct(over(cur, .5).rate), ci(over(cur, .5))) +
     tile('1秒以上遅れた回', pct(over(cur, 1).rate), ci(over(cur, 1))) +
     tile('最大スパート率', pct(cur.max_spurt_rate), `95%信頼区間 ${pct(cur.max_spurt_rate_ci95_low)}〜${pct(cur.max_spurt_rate_ci95_high)}`);
+  scatter();
   hist('time', ['enough_time', 'time'], ['var(--enough)', 'var(--usual)'], ['必ず足りる場合', 'いつもどおり'], clock, 'ゴールタイム（左ほど速い）');
   hist('loss', ['loss'], ['var(--usual)'], ['この遅れの回'], v => v.toFixed(1) + '秒', '遅れ（右ほど遅い）');
-  $('table').innerHTML = '<tr><th>スタミナ</th><th>デバフ</th><th>平均タイム</th><th>必ず足りる場合</th><th>平均の遅れ</th><th>90%の回はこれ以内</th><th>99%の回はこれ以内</th><th>1秒以上遅れ</th><th>最大スパート率</th></tr>' +
-    cases.map(x => `<tr class="${x === cur ? 'on' : ''}"><td>${x.stamina}</td><td>${x.debuff_percent ? x.debuff_percent + '%' : 'なし'}</td><td>${sec(x.mean_time_seconds)}</td><td>${sec(x.enough_mean_time_seconds)}</td><td>${sec(x.time_loss.mean_seconds)}</td><td>${sec(x.loss_quantiles_seconds.p90)}</td><td>${sec(x.loss_quantiles_seconds.p99)}</td><td>${pct(over(x, 1).rate)}</td><td>${pct(x.max_spurt_rate)}</td></tr>`).join('');
+  $('table').innerHTML = '<tr><th>回復の組</th><th>スタミナ</th><th>デバフ</th><th>最大HP</th><th>回復 名目</th><th>回復 実際</th><th>実効HP 名目</th><th>実効HP 実際</th><th>要るHP</th><th>平均の遅れ</th><th>90%の回はこれ以内</th><th>1秒以上遅れ</th><th>最大スパート率</th></tr>' +
+    cases.map(x => `<tr class="${x === cur ? 'on' : ''}"><td>${x.set}</td><td>${x.stamina}</td><td>${x.debuff_percent ? x.debuff_percent + '%' : 'なし'}</td><td>${hp0(x.hp.max_hp.mean)}</td><td>${x.hp.nominal_percent.heal.toFixed(1)}%</td><td>${x.hp.realized.heal_percent.mean.toFixed(1)}%</td><td>${hp0(x.hp.effective_hp_nominal)}</td><td>${hp0(x.hp.effective_hp_realized.mean)}</td><td>${hp0(x.hp.required_hp.mean)}</td><td>${sec(x.time_loss.mean_seconds)}</td><td>${sec(x.loss_quantiles_seconds.p90)}</td><td>${pct(over(x, 1).rate)}</td><td>${pct(x.max_spurt_rate)}</td></tr>`).join('');
 }
 draw();
 </script>

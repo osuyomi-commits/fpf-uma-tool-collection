@@ -21,6 +21,7 @@ package io.github.mee1080.umasim.mcp.tools
 import io.github.mee1080.umasim.mcp.DataInfo
 import io.github.mee1080.umasim.mcp.errorResult
 import io.github.mee1080.umasim.mcp.textResult
+import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
 import io.github.mee1080.umasim.race.strength.DEFAULT_POSITION_QUANTILES
 import io.github.mee1080.umasim.race.strength.DEFAULT_POSITION_SEEDS
 import io.github.mee1080.umasim.race.strength.InputException
@@ -90,8 +91,11 @@ fun Server.skillActivationPositions(defaultThreadCount: Int) {
                     put("type", "boolean")
                     put("description", "true なら位置ごとの短縮秒数も返す（省略時は false）。レースの数は変わらない")
                 }
-                // 種・体力・ポジションキープ・確率・並列の数は measure_skill_strength と同じ
-                raceConditionProperties(defaultThreadCount)
+                // 【派生版で追加】2026-12-19: 発動位置の分位の割り当て方（measure_skill_strength と同じ）
+                putJsonObject("quantile_mode") { quantileModeSchema() }
+                // 種・体力・ポジションキープ・確率・並列の数は measure_skill_strength と同じ。
+                // 【派生版で変更】2026-12-19: スキル発動の調整の省略時は、この道具では前と同じ ALL（measure_skill_strength は NONE）
+                raceConditionProperties(defaultThreadCount, defaultAdjustment = SkillActivateAdjustment.ALL)
                 putJsonObject("estimate_only") {
                     put("type", "boolean")
                     put("description", "true なら調べず、レースの数と時間の見込みだけを返す")

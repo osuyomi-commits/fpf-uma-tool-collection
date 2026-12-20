@@ -443,5 +443,109 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(width_before(lines[2], "170"), width_before(lines[3], "5"))
 
 
+class EvoTest(unittest.TestCase):
+    """進化スキルの組: 同じ元スキル（group）から進化する候補は1つだけ（2026-12-19）。見本は架空。"""
+
+    SKILLS = [
+        {"id": "900101", "name": "テスト白", "rarity": "normal", "group": 50},
+        {"id": "900102", "name": "テスト金", "rarity": "rare", "group": 50},
+        {"id": "900201", "name": "テスト回り○", "rarity": "normal", "group": 60},
+        {"id": "900301", "name": "テスト直線", "rarity": "normal", "group": 70},
+        {"id": "199901111", "name": "進化甲", "rarity": "evo", "group": 50, "holder": "[試験服]サンプルウマ"},
+        {"id": "199901121", "name": "進化乙", "rarity": "evo", "group": 50, "holder": "[試験服]サンプルウマ"},
+        {"id": "199901211", "name": "進化丙", "rarity": "evo", "group": 60, "holder": "[試験服]サンプルウマ"},
+        {"id": "199901311", "name": "進化丁", "rarity": "evo", "group": 70, "holder": "[試験服]サンプルウマ"},
+        {"id": "199902111", "name": "別人の進化", "rarity": "evo", "group": 50, "holder": "[別衣装]サンプルウマ"},
+    ]
+    OUTFITS = [
+        {"id": 199901, "name": "[試験服]サンプルウマ", "chara_name": "サンプルウマ",
+         "variants": [{"skills": ["テスト白", "テスト回り○"]}, {"skills": ["テスト白", "テスト回り○", "テスト金"]}]},
+        {"id": 199902, "name": "[別衣装]サンプルウマ", "chara_name": "サンプルウマ", "variants": []},
+    ]
+
+    def setUp(self):
+        self.outfit = uma_data.find_one_chara(self.OUTFITS, "199901")
+        self.groups = uma_data.evo_groups(self.SKILLS, self.outfit)
+
+    def test_groups_by_base_skill(self):
+        self.assertEqual([[s["name"] for s in g["evos"]] for g in self.groups], [["進化甲", "進化乙"], ["進化丙"], ["進化丁"]])
+        self.assertEqual(self.groups[0]["bases"], ["テスト白", "テスト金"])
+        # 元の金（進化はこれを取ったうえで起きる。SP は予算から払う）
+        self.assertEqual(self.groups[0]["base_golds"], ["テスト金"])
+        self.assertEqual(self.groups[1]["base_golds"], [])
+        # 所持スキルに同じ group が無ければ、データの同じ group の白・金を元スキルとして出す
+        self.assertEqual(self.groups[2]["bases"], ["テスト直線"])
+
+    def test_combos_never_pair_same_base(self):
+        combos = [[s["name"] for s in c] for c in uma_data.evo_combos(self.groups, 2)]
+        self.assertEqual(len(combos), 5)
+        self.assertNotIn(["進化甲", "進化乙"], combos)
+        self.assertIn(["進化甲", "進化丙"], combos)
+        self.assertIn(["進化丙", "進化丁"], combos)
+
+    def test_check_rejects_same_base(self):
+        ok, reasons = uma_data.check_evo_combo(self.groups, ["進化甲", "進化乙"])
+        self.assertFalse(ok)
+        self.assertIn("同じ元スキル", reasons[0])
+        ok, reasons = uma_data.check_evo_combo(self.groups, ["進化乙", "進化丁"])
+        self.assertTrue(ok)
+        self.assertEqual(reasons, [])
+        with self.assertRaises(uma_data.DataError):
+            uma_data.check_evo_combo(self.groups, ["別人の進化"])
+
+    def test_find_one_chara_needs_unique(self):
+        with self.assertRaises(uma_data.DataError):
+            uma_data.find_one_chara(self.OUTFITS, "サンプルウマ")
+        self.assertEqual(uma_data.find_one_chara(self.OUTFITS, "[別衣装]サンプルウマ")["id"], 199902)
+
+
+class InheritEvoTest(unittest.TestCase):
+    """継承進化固有: rarity special で group が継承固有と同じもの（2026-12-19）。見本は架空。"""
+
+    RAW = json.dumps([
+        {"id": "900501", "name": "テスト継承", "rarity": "inherit", "group": 905, "type": "speed", "sp": 200,
+         "info": ["説明", "目標速度500、持続3.6"]},
+        {"id": "91900501", "name": "テスト継承", "rarity": "special", "group": 905, "type": "speed",
+         "info": ["説明", "目標速度1500、持続3.6"]},
+        {"id": "1900001", "name": "テストのシナリオ固有", "rarity": "special", "group": 1900, "type": "speed", "info": []},
+        {"id": "100501", "name": "テスト継承", "rarity": "unique", "group": 905, "type": "speed",
+         "holder": "[テスト衣装]テストウマ娘", "info": ["説明", "目標速度2500、持続6.0"]},
+    ], ensure_ascii=False)
+
+    def setUp(self):
+        self.skills = uma_data.parse_skills(self.RAW)
+
+    def test_marks_only_special_with_inherit_group(self):
+        by_id = {x["id"]: x for x in self.skills}
+        self.assertTrue(by_id["91900501"]["inherit_evo"])
+        self.assertEqual(by_id["91900501"]["rarity_ja"], "継承進化固有")
+        self.assertEqual(by_id["91900501"]["inherit_pair_id"], "900501")
+        self.assertFalse(by_id["1900001"]["inherit_evo"])
+        self.assertEqual(by_id["1900001"]["rarity_ja"], "special")
+        self.assertFalse(by_id["900501"]["inherit_evo"])
+
+    def test_search_by_alias(self):
+        hits = uma_data.search_skills(self.skills, "テスト", uma_data.SKILL_RARITY_ALIAS["継承進化固有"])
+        self.assertEqual([h["id"] for h in hits], ["91900501"])
+
+    def test_rows_and_render(self):
+        rows = uma_data.inherit_evo_rows(self.skills)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["inherit_sp"], 200)
+        self.assertIsNone(rows[0]["sp"])
+        text = uma_data.render_inherit_evo(rows)
+        self.assertIn("91900501", text)
+        # 取る条件は本人が確かめた（親に置けば取れる・祖なら継承固有）。必要 SP は見込みのまま
+        self.assertIn("親（育成ウマ娘の直下の2人のどちらか）に置けば取れる", text)
+        self.assertIn("ゲームでの値は未確認", text)
+        self.assertEqual(rows[0]["holder"], "[テスト衣装]テストウマ娘")
+        self.assertIn("[テスト衣装]テストウマ娘", text)
+
+    def test_holder_and_names(self):
+        by_id = {x["id"]: x for x in self.skills}
+        self.assertEqual(by_id["91900501"]["inherit_evo_holder"], "[テスト衣装]テストウマ娘")
+        self.assertEqual(uma_data.inherit_evo_names(self.skills), {"テスト継承"})
+
+
 if __name__ == "__main__":
     unittest.main()

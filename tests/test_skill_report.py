@@ -2,7 +2,7 @@
 """scripts/skill_report.py のテスト。
 
 記録の CSV は、このテストのために手で作った数行（スキル名・値は架空）。実データでの確かめは、records/ があるときだけ行う。
-ページの JavaScript は、node があるときだけ構文と動き（検索・並べ替え・区分の絞り込み）を確かめる。
+ページの JavaScript は、node があるときだけ構文と動き（検索・並べ替え・区分の絞り込み・使う点の書き出しと読み込み）を確かめる。
 実行: リポジトリの直下で  python -m unittest
 """
 
@@ -174,11 +174,11 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(old[0][0], "差し用")
         self.assertEqual(old[0][8], "")
 
-    def test_rounds_default_last(self):
+    def test_rounds_default_stage1(self):
         s = [s for s in self.data["styles"] if s["style"] == "逃げ"][0]
         ids = [v["id"] for v in s["views"]]
         self.assertEqual(ids, ["s1", "r1", "r2"])
-        self.assertEqual(s["default_view"], "r2")
+        self.assertEqual(s["default_view"], "s1")  # 2026-12-19 から段階1が既定（使う点の欄がある表）
         r2 = [v for v in s["views"] if v["id"] == "r2"][0]["rows"]
         self.assertEqual(sorted(set(r[7] for r in r2)), ["組の中", "組の外"])
         # 差しには回の記録が無い → 段階1が既定
@@ -241,6 +241,174 @@ console.log(JSON.stringify(out));
         self.assertEqual(out["desc"], sorted(out["desc"], reverse=True))
         self.assertEqual(out["byName"], 8)
         self.assertEqual(out["group"], ["出ない"])
+
+
+def write_use_points(reg, styles):
+    """使う点.json を書く（形は SKILL.md の「使う点.json の形」）。"""
+    path = os.path.join(reg, "skill-strength", "使う点.json")
+    data = {"format": "fpf-use-points/1", "regulation": os.path.basename(reg), "course": "試験芝2000", "unit": "秒",
+            "updated": "2099-01-03", "styles": styles}
+    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False)
+    return path
+
+
+# 適性・ステータス価値の記録の「測り方」の見本（2026-12-19 から measure_skill_strength で測る）
+METHOD = "measure_skill_strength の適性・ステータスの比べ（種の組 8・各 100 回）"
+
+
+class UsePointsTest(unittest.TestCase):
+    """使う点.json・適性・ステータス価値の記録を読む（型 A の使う点の列）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.reg = make_records(cls.tmp.name)
+        sd = os.path.join(cls.reg, "skill-strength")
+        # 測り方は measure_skill_strength の適性・ステータスの比べ（2026-12-19 から。SKILL.md「適性とステータス価値を測る」の 5）
+        tail = [PREMISE, METHOD, "umasim派生版 abcd1234", "2099-01-01"]
+        write_csv(os.path.join(sd, "試験芝2000_逃げ_適性.csv"),
+                  ["適性", "今の想定", "上げた先", "測った秒数", "CI95下", "CI95上", "入力の前提", "測り方", "データ", "日付"],
+                  [["距離（中距離）", "A", "S", "0.4700", "0.4500", "0.4900"] + tail])
+        write_use_points(cls.reg, [{
+            "style": "逃げ", "premise": PREMISE, "source": [],
+            "skills": [
+                {"name": "順位条件の加速", "measured": 0.5, "ci95": [0.49, 0.51], "use": 0.3, "edited": True, "reason": "1位は 6 割と見た"},
+                {"name": "中点", "section": "回復", "measured": 0.2, "ci95": [0.19, 0.21], "use": 0.2, "edited": False, "reason": "",
+                 "stamina_for_use": 1400, "by_stamina": {"1200": 0.5, "1400": 0.2}},
+                {"name": "危険回避", "measured": -0.002, "ci95": [-0.003, -0.001], "use": None, "edited": True, "reason": ""},
+            ],
+            "aptitude": [{"name": "距離（中距離）", "current": "A", "to": "S", "measured": 0.47, "ci95": [0.45, 0.49], "use": 0.4,
+                          "edited": True, "reason": "S は因子次第"}],
+            "status_value": [{"name": "スピード", "current": 2200, "step": 100, "measured": 0.21, "ci95": [0.19, 0.23], "use": 0.21,
+                              "edited": False, "reason": "", "method": METHOD}],
+        }])
+        out = os.path.join(cls.tmp.name, "u.html")
+        skill_report.make_report(cls.reg, today="2099-01-02", out=out, title="2099年1月 テスト")
+        with io.open(out, encoding="utf-8") as f:
+            cls.html = f.read()
+        cls.data, cls.script = extract(cls.html)
+        cls.nige = [s for s in cls.data["styles"] if s["style"] == "逃げ"][0]
+        cls.rows = dict((r[0], r) for r in cls.nige["views"][0]["rows"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_title(self):
+        self.assertIn("<title>スキルの点数（2099年1月 テスト）</title>", self.html)
+        self.assertIn("スキルの点数（2099年1月 テスト）</h1>", self.html)
+
+    def test_use_columns(self):
+        r = self.rows["順位条件の加速"]
+        self.assertEqual((r[10], r[11], r[12]), (0.3, True, "1位は 6 割と見た"))
+        r = self.rows["中点"]
+        self.assertEqual((r[10], r[11], r[13]), (0.2, False, "回復"))
+        self.assertEqual(r[14], {"1200": 0.5, "1400": 0.2})
+        self.assertEqual(r[15], 1400)
+        self.assertIsNone(self.rows["危険回避"][10])  # 未決定
+        self.assertTrue(self.rows["危険回避"][11])
+        # 使う点.json に無いスキルは、測った秒数のまま・直していない
+        r = self.rows["高点（継承）"]
+        self.assertEqual((r[10], r[11], r[12], r[13]), (0.4, False, "", "速さ"))
+        self.assertEqual(self.nige["stamina_keys"], ["1200", "1400"])
+        # 回の表（段階2）には使う点を入れない
+        self.assertTrue(all(row[10] is None for row in self.nige["views"][2]["rows"]))
+
+    def test_order_by_use(self):
+        names = [r[0] for r in self.nige["views"][0]["rows"]]
+        # 使う点を決めた「満たしにくい」は後ろに回さず、使う点の位置に入る。未決定（None）は最後
+        self.assertEqual(names[:3], ["高点（継承）", "順位条件の加速", "中点"])
+        self.assertEqual(names[-1], "危険回避")
+
+    def test_aptitude_and_status(self):
+        apt = self.nige["aptitude"]
+        self.assertEqual(len(apt), 1)
+        self.assertEqual((apt[0]["name"], apt[0]["current"], apt[0]["to"]), ("距離（中距離）", "A", "S"))
+        self.assertEqual((apt[0]["measured"], apt[0]["lo"], apt[0]["hi"]), (0.47, 0.45, 0.49))
+        self.assertEqual((apt[0]["use"], apt[0]["edited"], apt[0]["reason"]), (0.4, True, "S は因子次第"))
+        st = self.nige["status"]  # 記録の CSV が無く、使う点.json にだけある項目
+        self.assertEqual((st[0]["name"], st[0]["step"], st[0]["use"], st[0]["edited"]), ("スピード", 100, 0.21, False))
+        sashi = [s for s in self.data["styles"] if s["style"] == "差し"][0]
+        self.assertEqual((sashi["aptitude"], sashi["status"]), ([], []))
+        self.assertIn("skill-strength/試験芝2000_逃げ_適性.csv", self.nige["source"])
+        # 測り方は記録の CSV・使う点.json の文字のまま表に出る（道具の名前を変えても読み方は同じ）
+        self.assertEqual((apt[0]["method"], st[0]["method"]), (METHOD, METHOD))
+
+    def test_buttons_and_self_contained(self):
+        for ident in ("btn-export", "btn-import", "btn-apply", "io-box", "edited-count"):
+            self.assertIn('id="%s"' % ident, self.html)
+        self.assertNotIn("おすすめ", self.html)
+        self.assertNotIn("url(", self.html)
+        self.assertNotRegex(self.html, r"(src|href)\s*=\s*[\"']?(https?:)?//")
+
+    def test_javascript_collect_and_apply(self):
+        if run_node("") is None:
+            self.skipTest("node が無いので、JavaScript の確かめを飛ばします")
+        driver = r"""
+const vm = require('vm');
+const script = %s, data = %s;
+const ctx = {}; vm.createContext(ctx); vm.runInContext(script, ctx);
+const SR = vm.runInContext('SkillReport', ctx);
+const out = {};
+out.edited = SR.editedCount(data);
+const c = SR.collect(data);
+out.format = c.format; out.styles = c.styles.map(s => s.style);
+const nige = c.styles[0];
+out.skill = nige.skills.filter(e => e.name === '順位条件の加速')[0];
+out.heal = nige.skills.filter(e => e.name === '中点')[0];
+out.apt = nige.aptitude[0]; out.status = nige.status_value[0];
+out.rows = data.styles[0].views[0].rows;
+out.section = SR.visibleRows(out.rows, {q:'', kind:'', group:'', edited:false, section:'回復', sortCol:null, sortDir:1}).map(r => r[0]);
+out.onlyEdited = SR.visibleRows(out.rows, {q:'', kind:'', group:'', edited:true, section:'', sortCol:null, sortDir:1}).map(r => r[0]);
+// AI の点を読み込む: 中点を 0.15 に直し、順位条件の加速を測った秒数に戻す
+const res = SR.applyPoints(data, JSON.stringify({format:'fpf-use-points/1', styles:[{style:'逃げ', skills:[
+  {name:'中点', use:0.15, reason:'回復は半分と見た'}, {name:'順位条件の加速', use:0.5}, {name:'無いスキル', use:1}],
+  aptitude:[{name:'距離（中距離）', use:0.47}]}]}));
+out.res = res;
+const rows2 = {}; data.styles[0].views[0].rows.forEach(r => { rows2[r[0]] = [r[10], r[11], r[12]]; });
+out.after = rows2; out.aptAfter = [data.styles[0].aptitude[0].use, data.styles[0].aptitude[0].edited];
+out.bad = SR.applyPoints(data, '{"format":"other"}').error !== '';
+out.broken = SR.applyPoints(data, '{').error !== '';
+delete out.rows;
+console.log(JSON.stringify(out));
+""" % (json.dumps(self.script), json.dumps(self.data, ensure_ascii=False))
+        res = run_node(driver)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        out = json.loads(res.stdout)
+        self.assertEqual(out["edited"], 3)  # 順位条件の加速・危険回避・距離（中距離）
+        self.assertEqual(out["format"], "fpf-use-points/1")
+        self.assertEqual(out["styles"], ["逃げ", "差し"])
+        self.assertEqual((out["skill"]["use"], out["skill"]["edited"], out["skill"]["reason"]), (0.3, True, "1位は 6 割と見た"))
+        self.assertEqual(out["skill"]["ci95"], [0.49, 0.51])
+        self.assertEqual(out["skill"]["note"], "満たしにくい（想定 5位あたり）：順位率65〜70")
+        self.assertEqual((out["heal"]["section"], out["heal"]["by_stamina"], out["heal"]["stamina_for_use"]), ("回復", {"1200": 0.5, "1400": 0.2}, 1400))
+        self.assertEqual((out["apt"]["use"], out["apt"]["edited"], out["apt"]["to"]), (0.4, True, "S"))
+        self.assertEqual((out["status"]["current"], out["status"]["step"]), (2200, 100))
+        self.assertEqual(out["section"], ["中点"])
+        self.assertEqual(sorted(out["onlyEdited"]), ["危険回避", "順位条件の加速"])
+        self.assertEqual(out["res"]["hit"], 3)
+        self.assertEqual(out["res"]["miss"], ["無いスキル"])
+        self.assertEqual(out["after"]["中点"], [0.15, True, "回復は半分と見た"])
+        self.assertEqual(out["after"]["順位条件の加速"], [0.5, False, ""])
+        self.assertEqual(out["aptAfter"], [0.47, False])
+        self.assertTrue(out["bad"])
+        self.assertTrue(out["broken"])
+
+    def test_bad_use_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            reg = make_records(d)
+            bad = os.path.join(d, "bad.json")
+            with io.open(bad, "w", encoding="utf-8") as f:
+                f.write('{"format": "other/1"}')
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(skill_report.main([reg, "--use", bad], root=d), 1)
+            self.assertIn("使う点のファイルの形が違います", err.getvalue())
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(skill_report.main([reg, "--use", os.path.join(d, "無い.json")], root=d), 1)
+            self.assertIn("使う点のファイルが見つかりません", err.getvalue())
 
 
 class CandidatesTest(unittest.TestCase):

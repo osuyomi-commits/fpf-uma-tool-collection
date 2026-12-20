@@ -26,7 +26,9 @@ import io.github.mee1080.umasim.race.calc2.RaceRandom
 import io.github.mee1080.umasim.race.calc2.RaceSetting
 import io.github.mee1080.umasim.race.calc2.RaceState
 import io.github.mee1080.umasim.race.calc2.TemptationStart
+import io.github.mee1080.umasim.race.calc2.UmaStatus
 import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
+import io.github.mee1080.umasim.race.data2.SkillData
 import io.github.mee1080.umasim.race.data.Style
 import io.github.mee1080.umasim.race.data.secondPerFrame
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -115,6 +118,29 @@ private val scenariosLead = STAMINA_TEMPTATION_SECONDS.map {
     )
 }
 
+/** 1回に比べる回復の組（compare_sets）の数の上限（元の組は数えない） */
+const val MAX_COMPARE_SETS = 5
+
+/** 元の組（control_skills のまま）の名前 */
+const val BASE_SET_LABEL = "元の組"
+
+/**
+ * 【派生版で追加】比べる回復の組（2026-12-19）。control_skills からスキルを足し引きした組を、同じ種・回数・スタミナの値で走らせる。
+ * 実効HP（最大HP ×（1 ＋ 回復 − 持久力消費 − デバフ））を横軸にして組どうしを重ねて見るため
+ */
+class HpSkillSet(
+    val label: String,
+    // この組で持たせるスキル（control_skills に足し引きした後）
+    val skills: List<SkillData>,
+    val addSkills: List<SkillData> = emptyList(),
+    val removeSkills: List<SkillData> = emptyList(),
+)
+
+/**
+ * 【派生版で追加】相手の賢さ [wisdom] でのスキルの発動率（%）。エンジンの式（RaceSetting.skillActivateRate。max(100 − 9000 / 賢さ, 20)）をそのまま使う
+ */
+fun debuffActivateRate(wisdom: Int): Double = RaceSetting(umaStatus = UmaStatus(wisdom = wisdom)).skillActivateRate
+
 /** スタミナの計算の入力 */
 data class StaminaSpec(
     // コース・ウマ娘・持っているスキル（controlSkills）・ポジションキープなど。measure_skill_strength と同じ読み取り
@@ -129,7 +155,17 @@ data class StaminaSpec(
     val debuffPercents: List<Double> = listOf(0.0),
     // 長さを決めた掛かりの状況（掛かりなし・3/6/9/12 秒）も調べるか。既定は調べない（掛かりは賢さの抽選のまま、分布で見る）
     val fixedTemptation: Boolean = false,
+    // 【派生版で追加】デバフを撃つ相手の賢さ（種類 → 賢さ。debuff_wisdom）。null なら1発ごとの判定をせず全部当たる（"always"。元と同じ）
+    val debuffWisdoms: Map<DebuffType, Int>? = null,
+    // 【派生版で追加】比べる回復の組（compare_sets）。空なら control_skills の組だけ（前と同じ）
+    val compareSets: List<HpSkillSet> = emptyList(),
 ) {
+    /** 【派生版で追加】デバフ1発ごとの当たる確率（%）。null なら全部当たる */
+    val debuffActivateRates: Map<DebuffType, Double>? get() = debuffWisdoms?.mapValues { debuffActivateRate(it.value) }
+
+    /** 【派生版で追加】走らせる組。先頭が元の組（control_skills のまま） */
+    val skillSets: List<HpSkillSet> get() = listOf(HpSkillSet(BASE_SET_LABEL, measure.controlSkills)) + compareSets
+
     // 【派生版で変更】元の umasim と同じスパートの選び方にするか（original_spurt_choice）は measure_skill_strength と共有になったので、
     // 入力は measure（MeasureSpec）の側で読む。既定の false では、体力が少し足りない回に「スパートしない候補」が
     // 誤って最速と計算されて選ばれる元の不具合を外す（RaceSetting.dropSlowSpurtCandidates。baseSetting が入れる）
@@ -149,13 +185,18 @@ data class StaminaSpec(
 
     /** 全部のレースの数（体力が減る側は状況ごと、減らない側は始まり方ごと） */
     val totalRaces: Int
-        get() = staminaValues.size * debuffPercents.size * count * (scenarios.size + scenarios.distinctBy { it.enoughHpGroup }.size)
+        get() = skillSets.size * staminaValues.size * debuffPercents.size * count * (scenarios.size + scenarios.distinctBy { it.enoughHpGroup }.size)
 
-    /** レースの設定（体力が減る側） */
-    fun setting(stamina: Int, scenario: StaminaScenario, debuffPercent: Double = 0.0): RaceSetting {
-        val base = measure.copy(uma = measure.uma.copy(stamina = stamina), hpConsumption = true).baseSetting(measure.controlSkills)
+    /**
+     * レースの設定（体力が減る側）。
+     * 【派生版で変更】2026-12-19: 持たせるスキル [skills] を渡せるようにした（比べる組用。省略時は control_skills で前と同じ）。
+     * デバフ1発ごとの当たる確率（debuff_wisdom）も入れる（"always" なら null で前と同じ）
+     */
+    fun setting(stamina: Int, scenario: StaminaScenario, debuffPercent: Double = 0.0, skills: List<SkillData> = measure.controlSkills): RaceSetting {
+        val base = measure.copy(uma = measure.uma.copy(stamina = stamina), hpConsumption = true).baseSetting(skills)
         return base.copy(
             debuffCounts = base.debuffCounts + debuffs,
+            debuffActivateRates = debuffActivateRates,
             fixedTemptation = scenario.temptation,
             staminaDrainPercent = debuffPercent,
             splitRandom = true,
@@ -179,6 +220,8 @@ private val supportedKeys = setOf(
     "course", "uma", "control_skills", "position_keep", "system", "seed", "threads",
     "skill_activate_adjustment", "stamina_values", "debuffs", "debuff_percents", "fixed_temptation", "original_spurt_choice",
     "count", "estimate_only", "save_to",
+    // 【派生版で追加】2026-12-19
+    "debuff_wisdom", "compare_sets",
 )
 
 /**
@@ -193,8 +236,9 @@ fun parseStaminaRequest(root: JsonObject, defaultCount: Int = DEFAULT_STAMINA_CO
         throw InputException("「$it」という項目はありません。使えるもの: ${supportedKeys.joinToString("・")}")
     }
     val measure = parseMeasureRequest(buildJsonObject {
-        // 【派生版で変更】デバフ（debuffs・debuff_percents）はこの道具で読む（measure_skill_strength の読み取りは debuff_percents を1つしか受けないため渡さない）
-        root.forEach { (key, value) -> if (key != "debuffs" && key != "debuff_percents") put(key, value) }
+        // 【派生版で変更】デバフ（debuffs・debuff_percents・debuff_wisdom）と比べる組（compare_sets）はこの道具で読む
+        // （measure_skill_strength の読み取りは debuff_percents を1つしか受けないため渡さない）
+        root.forEach { (key, value) -> if (key !in staminaOnlyKeys) put(key, value) }
         // 測るスキルは無し（省略すると全スキルを集めてしまうため空にする）
         put("target_skills", JsonArray(emptyList()))
         // measure_skill_strength の既定（ALL）ではなく、元の既定にする
@@ -204,11 +248,99 @@ fun parseStaminaRequest(root: JsonObject, defaultCount: Int = DEFAULT_STAMINA_CO
     })
     val count = root.optInt("count", "回数") ?: defaultCount
     if (count !in 1..MAX_STAMINA_COUNT) throw InputException("回数（count）は 1〜$MAX_STAMINA_COUNT で指定してください")
+    val debuffs = parseDebuffs(root, measure.course.detail.distanceType)
     return StaminaSpec(
         measure, count, parseStaminaValues(root, measure),
-        parseDebuffs(root, measure.course.detail.distanceType), parseDebuffPercents(root, MAX_DEBUFF_PERCENTS),
+        debuffs, parseDebuffPercents(root, MAX_DEBUFF_PERCENTS),
         parseFixedTemptation(root),
+        debuffWisdoms = parseDebuffWisdom(root, debuffs),
+        compareSets = parseCompareSets(root, measure.controlSkills),
     )
+}
+
+/** この道具だけで読む項目（measure_skill_strength の読み取りには渡さない） */
+private val staminaOnlyKeys = setOf("debuffs", "debuff_percents", "debuff_wisdom", "compare_sets")
+
+/** debuff_wisdom で「判定しない（全部当たる）」を表す値 */
+const val DEBUFF_ALWAYS = "always"
+
+/**
+ * 【派生版で追加】デバフを撃つ相手の賢さ（debuff_wisdom。2026-12-19）。数（全種類に同じ賢さ）か、"always"（判定せず全部当たる）か、
+ * 種類ごとの {"焦り": 1200, "スタミナイーター": "always"} の形。debuffs を書いたのに省略したらエラーにする（相手の賢さの既定を決めないため）。
+ * 戻り値は判定する種類 → 賢さ。全部 "always" なら null
+ */
+private fun parseDebuffWisdom(root: JsonObject, debuffs: Map<DebuffType, Int>): Map<DebuffType, Int>? {
+    val element = root.opt("debuff_wisdom")
+    if (debuffs.isEmpty()) {
+        if (element != null) {
+            throw InputException(
+                "debuff_wisdom は debuffs（種類と数）を書いたときだけ使えます。debuff_percents（合計 %）は受けた後の合計の前提なので、1発ずつの判定はできません。" +
+                        "1発ずつ判定したいときは debuffs に種類と数を書いてください"
+            )
+        }
+        return null
+    }
+    if (element == null) {
+        throw InputException(
+            "相手の賢さ（debuff_wisdom）を書いてください。デバフは1発ずつ、撃つ相手の賢さでの発動率で当たるかが決まります（例 \"debuff_wisdom\": 1200。種類ごとなら {\"焦り\": 1200}）。" +
+                    "全部当たる前提で測るなら \"debuff_wisdom\": \"$DEBUFF_ALWAYS\""
+        )
+    }
+    fun wisdom(value: JsonElement, label: String): Int? {
+        val text = value.asPrimitive(label).content
+        if (text == DEBUFF_ALWAYS) return null
+        val number = text.toIntOrNull() ?: throw InputException("$label は 1〜9999 の整数か \"$DEBUFF_ALWAYS\" で指定してください: $value")
+        if (number !in 1..9999) throw InputException("$label は 1〜9999 の整数か \"$DEBUFF_ALWAYS\" で指定してください: $number")
+        return number
+    }
+    val result = if (element is JsonObject) {
+        val byType = element.keys.associate { key ->
+            val type = debuffs.keys.firstOrNull { it.label == key || it.name.equals(key, ignoreCase = true) }
+                ?: throw InputException("debuff_wisdom の「$key」は debuffs にありません（debuffs: ${debuffs.keys.joinToString("/") { it.label }}）")
+            type to element.getValue(key)
+        }
+        debuffs.keys.firstOrNull { it !in byType }?.let {
+            throw InputException("debuff_wisdom に「${it.label}」を撃つ相手の賢さがありません（全部当たる前提なら \"$DEBUFF_ALWAYS\"）")
+        }
+        byType.mapNotNull { (type, value) -> wisdom(value, "debuff_wisdom の「${type.label}」")?.let { type to it } }.toMap()
+    } else {
+        val number = wisdom(element, "debuff_wisdom")
+        if (number == null) emptyMap() else debuffs.keys.associateWith { number }
+    }
+    return result.ifEmpty { null }
+}
+
+/**
+ * 【派生版で追加】比べる回復の組（compare_sets。2026-12-19）。[{"label": "回復1つ減", "add_skills": [...], "remove_skills": [...]}] の形。
+ * control_skills からスキルを足し引きする。引くスキルは control_skills にあるもの、足すスキルは無いものだけ
+ */
+private fun parseCompareSets(root: JsonObject, controlSkills: List<SkillData>): List<HpSkillSet> {
+    val element = root.opt("compare_sets") ?: return emptyList()
+    val array = element as? JsonArray ?: throw InputException("比べる組（compare_sets）は配列で指定してください（例 [{\"label\": \"回復を1つ減らす\", \"remove_skills\": [\"…\"]}]）")
+    if (array.isEmpty() || array.size > MAX_COMPARE_SETS) throw InputException("比べる組（compare_sets）は 1〜$MAX_COMPARE_SETS 個で指定してください: ${array.size} 個")
+    val labels = mutableSetOf(BASE_SET_LABEL)
+    return array.mapIndexed { index, item ->
+        val obj = item as? JsonObject ?: throw InputException("compare_sets の ${index + 1} 番目は {label, add_skills, remove_skills} の形で指定してください")
+        (obj.keys - setOf("label", "add_skills", "remove_skills")).firstOrNull()?.let {
+            throw InputException("compare_sets の「$it」という項目はありません（label・add_skills・remove_skills）")
+        }
+        val label = obj.opt("label")?.asPrimitive("compare_sets の label")?.content?.trim()
+            ?: throw InputException("compare_sets の ${index + 1} 番目に label（組の名前）を書いてください")
+        if (label.isEmpty() || !labels.add(label)) throw InputException("compare_sets の label が空か、ほかの組と同じです（「$BASE_SET_LABEL」も使えません）: $label")
+        fun skills(key: String): List<SkillData> {
+            val list = obj.opt(key) ?: return emptyList()
+            val names = list as? JsonArray ?: throw InputException("compare_sets「$label」の $key はスキルの名前の配列で指定してください")
+            return names.map { resolveSkill(it.asPrimitive("compare_sets「$label」の $key").content) }
+        }
+        val add = skills("add_skills")
+        val remove = skills("remove_skills")
+        if (add.isEmpty() && remove.isEmpty()) throw InputException("compare_sets「$label」に add_skills か remove_skills を書いてください")
+        val controlIds = controlSkills.map { it.id }.toSet()
+        remove.firstOrNull { it.id !in controlIds }?.let { throw InputException("compare_sets「$label」: 引くスキル「${it.name}」は control_skills にありません") }
+        add.firstOrNull { it.id in controlIds }?.let { throw InputException("compare_sets「$label」: 足すスキル「${it.name}」はもう control_skills にあります") }
+        val removeIds = remove.map { it.id }.toSet()
+        HpSkillSet(label, controlSkills.filter { it.id !in removeIds } + add.distinctBy { it.id }, add, remove)
+    }
 }
 
 /** 長さを決めた掛かりの状況も調べるか（fixed_temptation）。省略時は false */
@@ -301,8 +433,70 @@ fun RaceState.temptationFrames(): TemptationFrames {
     return TemptationFrames(size(temptation), size(lead), overlap)
 }
 
+/**
+ * 【派生版で追加】1レースの持久力の使い方（2026-12-19）。HP はどれも持久力の値（最大は spMax）。
+ * 回復と持久力消費はスキルの発動の記録（TriggeredSkill.heal・waste）から、デバフと走りの消費はエンジンの記録（runSpConsumed・debuffSpConsumed）から読む
+ */
+class HpUse(
+    // 最大HP（spMax。緑スキルのスタミナ補正を含む）
+    val maxHp: Double,
+    // 実際に入った回復（満タンを超えて捨てた分を引いた値）
+    val heal: Double,
+    // 満タンを超えて捨てた回復
+    val waste: Double,
+    // 自分の持久力消費スキルで減った量（正の値）
+    val drain: Double,
+    // 相手のデバフで減った量（体力が減らない側では「減るはずだった量」）
+    val debuff: Double,
+    // 当たったデバフの数（種類ごとのデバフ。debuff_percents の合計は数えない）
+    val debuffHits: Int,
+    // 走り・位置取り調整・リード確保で使った持久力（体力が減らない側でも、使おうとした量を数える）
+    val run: Double,
+    // 回復・持久力消費スキルごとの実際の量（スキルの id → 入った量。持久力消費は負）と、捨てた量
+    val skillNet: Map<String, Double>,
+    val skillWaste: Map<String, Double>,
+    // 回復・持久力消費スキルごとの、発動した invoke の番号（2回以上なら最後）
+    val skillInvoke: Map<String, Int> = emptyMap(),
+) {
+    /** 実効HP（実際）＝ 最大HP ＋ 入った回復 − 持久力消費 − デバフ */
+    val effective: Double get() = maxHp + heal - drain - debuff
+}
+
+/** 【派生版で追加】レースの記録から持久力の使い方を読む（2026-12-19） */
+fun RaceState.hpUse(): HpUse {
+    var heal = 0.0
+    var waste = 0.0
+    var drain = 0.0
+    val skillNet = mutableMapOf<String, Double>()
+    val skillWaste = mutableMapOf<String, Double>()
+    val skillInvoke = mutableMapOf<String, Int>()
+    simulation.frames.forEach { frame ->
+        frame.triggeredSkills.forEach { triggered ->
+            val added = triggered.heal ?: return@forEach
+            val wasted = triggered.waste ?: 0.0
+            // 入った量 = 足した量 − 満タンを超えて捨てた量（doHeal と同じ）
+            val net = added - wasted
+            if (added >= 0.0) {
+                heal += net
+                waste += wasted
+            } else {
+                drain -= net
+            }
+            val id = triggered.invoke.skill.id
+            skillNet[id] = (skillNet[id] ?: 0.0) + net
+            skillWaste[id] = (skillWaste[id] ?: 0.0) + wasted
+            skillInvoke[id] = triggered.invoke.invoke.index
+        }
+    }
+    return HpUse(
+        maxHp = setting.spMax, heal = heal, waste = waste, drain = drain,
+        debuff = simulation.debuffSpConsumed, debuffHits = simulation.frames.sumOf { it.triggeredDebuffs.size },
+        run = simulation.runSpConsumed, skillNet = skillNet, skillWaste = skillWaste, skillInvoke = skillInvoke,
+    )
+}
+
 /** 1つの条件のレースの結果（回の番号の順。並列の数が違っても同じ順に足せるよう、全部取っておく） */
-private class RaceColumns(count: Int) {
+private class RaceColumns(count: Int, healSkillIds: List<String>) {
     val time = DoubleArray(count)
     val maxSpurt = BooleanArray(count)
     val finished = BooleanArray(count)
@@ -310,6 +504,20 @@ private class RaceColumns(count: Int) {
     val temptationFrames = IntArray(count)
     val leadFrames = IntArray(count)
     val overlapFrames = IntArray(count)
+    // 【派生版で追加】持久力の使い方（2026-12-19）
+    val maxHp = DoubleArray(count)
+    val healHp = DoubleArray(count)
+    val wasteHp = DoubleArray(count)
+    val drainHp = DoubleArray(count)
+    val debuffHp = DoubleArray(count)
+    val debuffHits = IntArray(count)
+    val runHp = DoubleArray(count)
+    // 回復・持久力消費スキルごと（先に配列を作っておき、並列でも別の番号にだけ書く）
+    val skillNet: Map<String, DoubleArray> = healSkillIds.associateWith { DoubleArray(count) }
+    val skillWaste: Map<String, DoubleArray> = healSkillIds.associateWith { DoubleArray(count) }
+    val skillTriggered: Map<String, BooleanArray> = healSkillIds.associateWith { BooleanArray(count) }
+    // 発動した invoke の番号（発動しなかった回は -1）
+    val skillInvoke: Map<String, IntArray> = healSkillIds.associateWith { IntArray(count) { -1 } }
 
     /** [index] 回目を走らせて入れる */
     fun run(spec: StaminaSpec, setting: RaceSetting, index: Int) {
@@ -324,6 +532,18 @@ private class RaceColumns(count: Int) {
         temptationFrames[index] = frames.temptation
         leadFrames[index] = frames.leadCompetition
         overlapFrames[index] = frames.overlap
+        // 【派生版で追加】持久力の使い方（記録を読むだけ。レースの動きは変えない）
+        val hp = state.hpUse()
+        maxHp[index] = hp.maxHp
+        healHp[index] = hp.heal
+        wasteHp[index] = hp.waste
+        drainHp[index] = hp.drain
+        debuffHp[index] = hp.debuff
+        debuffHits[index] = hp.debuffHits
+        runHp[index] = hp.run
+        skillNet.forEach { (id, values) -> hp.skillNet[id]?.let { values[index] = it; skillTriggered.getValue(id)[index] = true } }
+        skillWaste.forEach { (id, values) -> hp.skillWaste[id]?.let { values[index] = it } }
+        skillInvoke.forEach { (id, values) -> hp.skillInvoke[id]?.let { values[index] = it } }
     }
 }
 
@@ -414,10 +634,92 @@ class StaminaScenarioResult(
     val overlapSeconds: Double,
     // 同じ乱数の1対ごとのタイムと遅れの分布
     val distribution: StaminaDistribution,
+    // 【派生版で追加】持久力の使い方（最大HP・回復・持久力消費・デバフ・実効HP・要るHP。2026-12-19）
+    val hp: HpStats,
 )
 
-/** 1つのスタミナの値と、スタミナデバフの合計（%）の結果 */
-class StaminaValueResult(val stamina: Int, val debuffPercent: Double, val scenarios: List<StaminaScenarioResult>)
+/** 【派生版で追加】回復・持久力消費スキル1つの名目の効果量（%。スキルデータの効果量 ÷ 100） */
+class HpSkillNominal(
+    val skill: SkillData,
+    // 回復の効果量の合計（%。正の効果の和）
+    val healPercent: Double,
+    // 持久力消費の効果量の合計（%。負の効果の大きさの和）
+    val drainPercent: Double,
+    // 回復の効果を持つ発動（invoke）の数。2つ以上あるスキルは条件で分かれた別の効果量で、どれか1つだけが発動する
+    val invokes: Int,
+    // 効果量が状態で変わる（special ≠ 1）効果を含むか。含むときは、専用の種で1回走らせてゴールしたときの状態で数えた値
+    val varies: Boolean,
+    // 2つ以上の発動から1つを選んだわけ（only＝1つだけ / triggered＝レースでいちばん多く発動した側 / fallback＝一度も発動せず最後の発動）
+    val chosenBy: String = "only",
+)
+
+/** 【派生版で追加】回復・持久力消費スキル1つの、発動（invoke）ごとの効果量（%）。どれを名目にするかはレースの後に決める */
+internal class HpSkillValues(val skill: SkillData, val values: List<Pair<Int, Double>>, val varies: Boolean)
+
+/** 【派生版で追加】持たせたスキルとデバフの名目の量（%。最大HP に対する割合） */
+class HpNominal(
+    val skills: List<HpSkillNominal>,
+    // 相手のデバフの期待値（%）＝ debuff_percents ＋ Σ 数 × 1発の効果量 × 当たる確率
+    val debuffPercent: Double,
+) {
+    val healPercent: Double get() = skills.sumOf { it.healPercent }
+    val drainPercent: Double get() = skills.sumOf { it.drainPercent }
+
+    /** 名目の実効HP ＝ 最大HP ×（1 ＋ 回復 − 持久力消費 − デバフ） */
+    fun effective(maxHp: Double): Double = maxHp * (1.0 + (healPercent - drainPercent - debuffPercent) / 100.0)
+}
+
+/** 【派生版で追加】スキル1つの実際の量 */
+class HpSkillRealized(
+    val skill: SkillData,
+    // 回復（持久力消費）の効果が入った回の割合
+    val triggered: RateStat,
+    // 入った量の平均（HP。持久力消費は負。入らなかった回は 0）
+    val netHp: Double,
+    // 満タンで捨てた量の平均（HP）
+    val wasteHp: Double,
+)
+
+/** 【派生版で追加】1つの状況の持久力の使い方（2026-12-19）。平均と CI95 は DiffStat（1回ずつの値の平均と t 分布の CI95）で持つ */
+class HpStats(
+    val maxHp: DiffStat,
+    val nominal: HpNominal,
+    // 実際の量（HP と、最大HP に対する %）
+    val healHp: DiffStat,
+    val healPercent: DiffStat,
+    val wasteHp: DiffStat,
+    val wastePercent: DiffStat,
+    val drainHp: DiffStat,
+    val drainPercent: DiffStat,
+    val debuffHp: DiffStat,
+    val debuffPercent: DiffStat,
+    // 当たったデバフの数の平均と分布（数 → 回の割合）
+    val debuffHits: DiffStat,
+    val debuffHitsDistribution: Map<Int, RateStat>,
+    // 実効HP（実際）＝ 最大HP ＋ 入った回復 − 持久力消費 − デバフ（1回ずつ出して平均）
+    val effectiveRealized: DiffStat,
+    // 要るHP の目安 ＝ 体力が減らないレースで、走り・位置取り調整・リード確保に使った持久力の合計
+    val required: DiffStat,
+    val requiredP90: Double,
+    // 余り ＝ 実効HP（実際）− 要るHP（同じ種の1対ごと）
+    val margin: DiffStat,
+    val skills: List<HpSkillRealized>,
+) {
+    /** 名目の実効HP（最大HP の平均で出す） */
+    val effectiveNominal: Double get() = nominal.effective(maxHp.mean)
+}
+
+/**
+ * 1つのスタミナの値と、スタミナデバフの合計（%）の結果。
+ * 【派生版で変更】2026-12-19: どの組（compare_sets）の結果か [set] と、名目の量 [nominal] を足した
+ */
+class StaminaValueResult(
+    val stamina: Int,
+    val debuffPercent: Double,
+    val scenarios: List<StaminaScenarioResult>,
+    val set: HpSkillSet? = null,
+    val nominal: HpNominal? = null,
+)
 
 /** スタミナの計算の結果 */
 class StaminaOutcome(
@@ -427,8 +729,93 @@ class StaminaOutcome(
     val threads: Int,
 )
 
+/** 【派生版で追加】持久力の使い方を集計する（2026-12-19） */
+private fun aggregateHp(n: Int, races: RaceColumns, enough: RaceColumns, nominal: HpNominal): HpStats {
+    fun stat(values: DoubleArray) = DiffStat(values.toList())
+    fun percent(values: DoubleArray) = DiffStat(List(n) { values[it] / races.maxHp[it] * 100.0 })
+    val effective = DoubleArray(n) { races.maxHp[it] + races.healHp[it] - races.drainHp[it] - races.debuffHp[it] }
+    val hits = races.debuffHits.toList()
+    val required = enough.runHp.sorted()
+    return HpStats(
+        maxHp = stat(races.maxHp),
+        nominal = nominal,
+        healHp = stat(races.healHp), healPercent = percent(races.healHp),
+        wasteHp = stat(races.wasteHp), wastePercent = percent(races.wasteHp),
+        drainHp = stat(races.drainHp), drainPercent = percent(races.drainHp),
+        debuffHp = stat(races.debuffHp), debuffPercent = percent(races.debuffHp),
+        debuffHits = DiffStat(hits.map { it.toDouble() }),
+        debuffHitsDistribution = (0..(hits.maxOrNull() ?: 0)).associateWith { k -> RateStat(hits.count { it == k }, n) },
+        effectiveRealized = stat(effective),
+        required = stat(enough.runHp),
+        // 分位は遅れの分位と同じく、小さい順に並べて ceil(q×n) 番目
+        requiredP90 = required[ceil(0.9 * n - 1e-9).toInt().coerceIn(1, n) - 1],
+        margin = DiffStat(List(n) { effective[it] - enough.runHp[it] }),
+        skills = nominal.skills.map { s ->
+            HpSkillRealized(
+                skill = s.skill,
+                triggered = RateStat(races.skillTriggered.getValue(s.skill.id).count { it }, n),
+                netHp = races.skillNet.getValue(s.skill.id).average(),
+                wasteHp = races.skillWaste.getValue(s.skill.id).average(),
+            )
+        },
+    )
+}
+
+/**
+ * 【派生版で追加】持たせたスキルの回復・持久力消費の、発動（invoke）ごとの効果量（2026-12-19）。
+ * スキルの効果量には状態を見るもの（special ≠ 1）があるので、専用の種で1回走らせた状態で数える（ほかのレースの乱数には触らない）
+ */
+internal fun StaminaSpec.hpSkillValues(stamina: Int, debuffPercent: Double, skills: List<SkillData>): List<HpSkillValues> {
+    val setting = setting(stamina, scenarios.first(), debuffPercent, skills)
+    val (_, state) = RaceCalculator(measure.system, Random(RaceRandom.mixSeed(measure.baseSeed, "nominal"))).simulate(setting)
+    val status = state.setting.umaStatus
+    val list = status.hasSkills.mapNotNull { raw ->
+        // 固有スキルはレベルを掛ける（エンジンの invokeSkills と同じ）
+        val skill = if (raw.rarity == "unique") raw.applyLevel(status.uniqueLevel) else raw
+        val heals = skill.invokes.filter { it.isHeal }
+        if (heals.isEmpty()) return@mapNotNull null
+        // 効果量は 1/100 % 単位（doHeal で spMax × 値 / 10000）
+        HpSkillValues(
+            skill = raw,
+            values = heals.map { it.index to it.heal(state) / 100.0 },
+            varies = heals.any { invoke -> invoke.effects.any { it.type == "heal" && it.special != 1 } },
+        )
+    }
+    return list
+}
+
+/** 【派生版で追加】相手のデバフの名目（期待値。%）＝ debuff_percents ＋ Σ 数 × 1発の効果量 × 当たる確率 */
+internal fun StaminaSpec.debuffNominalPercent(debuffPercent: Double): Double {
+    val rates = debuffActivateRates
+    return debuffPercent + debuffs.entries.sumOf { (type, count) -> count * type.value / 100.0 * (rates?.get(type) ?: 100.0) / 100.0 }
+}
+
+/**
+ * 【派生版で追加】名目の効果量を決める。発動（invoke）が2つ以上あるスキルは、条件で分かれた別の効果量（同じクールダウンでどれか1つだけ発動する）なので、
+ * [races] でいちばん多く発動した側を使う。一度も発動しなければ最後の発動（データではいちばん広い条件）を使う
+ */
+private fun chooseNominal(values: List<HpSkillValues>, races: RaceColumns): List<HpSkillNominal> = values.map { v ->
+    val (value, by) = if (v.values.size == 1) v.values.single().second to "only" else {
+        val counts = races.skillInvoke.getValue(v.skill.id).filter { it >= 0 }.groupingBy { it }.eachCount()
+        val top = counts.maxByOrNull { it.value }?.key
+        val hit = v.values.firstOrNull { it.first == top }
+        if (hit != null) hit.second to "triggered" else v.values.last().second to "fallback"
+    }
+    HpSkillNominal(
+        skill = v.skill,
+        healPercent = max(0.0, value),
+        drainPercent = max(0.0, -value),
+        invokes = v.values.size,
+        varies = v.varies,
+        chosenBy = by,
+    )
+}
+
+/** 回復・持久力消費の効果を持つスキルの id（組の中で重ならないように） */
+private fun healSkillIds(skills: List<SkillData>): List<String> = skills.filter { s -> s.invokes.any { it.isHeal } }.map { it.id }.distinct()
+
 /** 1つの状況を集計する（[enough] は同じ始まり方の、体力が減らない側） */
-private fun aggregateScenario(scenario: StaminaScenario, n: Int, races: RaceColumns, enough: RaceColumns): StaminaScenarioResult {
+private fun aggregateScenario(scenario: StaminaScenario, n: Int, races: RaceColumns, enough: RaceColumns, nominal: HpNominal): StaminaScenarioResult {
     val diffs = List(n) { races.time[it] - enough.time[it] }
     val failed = diffs.filterIndexed { index, _ -> !races.maxSpurt[index] }
     return StaminaScenarioResult(
@@ -450,6 +837,7 @@ private fun aggregateScenario(scenario: StaminaScenario, n: Int, races: RaceColu
         leadCompetitionSeconds = races.leadFrames.average() * secondPerFrame,
         overlapSeconds = races.overlapFrames.average() * secondPerFrame,
         distribution = StaminaDistribution(races.time.toList(), enough.time.toList()),
+        hp = aggregateHp(n, races, enough, nominal),
     )
 }
 
@@ -472,13 +860,16 @@ suspend fun checkStamina(
     val enoughScenarios = scenarios.distinctBy { it.enoughHpGroup }
     var done = 0
     val doneLock = Mutex()
-    // スタミナの値ごとに、スタミナデバフの合計を変えて並べる
-    val cases = spec.staminaValues.flatMap { stamina -> spec.debuffPercents.map { stamina to it } }
-    val results = cases.map { (stamina, debuffPercent) ->
-        val settings = scenarios.map { spec.setting(stamina, it, debuffPercent) }
-        val enoughSettings = enoughScenarios.map { spec.setting(stamina, it, debuffPercent).copy(noHpConsumption = true) }
-        val races = scenarios.map { RaceColumns(spec.count) }
-        val enough = enoughScenarios.map { RaceColumns(spec.count) }
+    // スタミナの値ごとに、スタミナデバフの合計を変えて並べる。
+    // 【派生版で変更】2026-12-19: 比べる組（compare_sets）があれば、組ごとに同じ並びを繰り返す（先頭の元の組は前と同じ結果）
+    val cases = spec.skillSets.flatMap { set -> spec.staminaValues.flatMap { stamina -> spec.debuffPercents.map { Triple(set, stamina, it) } } }
+    val results = cases.map { (set, stamina, debuffPercent) ->
+        val settings = scenarios.map { spec.setting(stamina, it, debuffPercent, set.skills) }
+        val enoughSettings = enoughScenarios.map { spec.setting(stamina, it, debuffPercent, set.skills).copy(noHpConsumption = true) }
+        val healIds = healSkillIds(set.skills)
+        val races = scenarios.map { RaceColumns(spec.count, healIds) }
+        val enough = enoughScenarios.map { RaceColumns(spec.count, healIds) }
+        val skillValues = spec.hpSkillValues(stamina, debuffPercent, set.skills)
         withContext(dispatcher) {
             coroutineScope {
                 (0 until spec.count step STAMINA_CHUNK).map { from ->
@@ -496,10 +887,12 @@ suspend fun checkStamina(
                 }.awaitAll()
             }
         }
+        // 名目の効果量は「元と同じ」の状況（先頭）のレースで決め、ほかの状況でも同じものを使う
+        val nominal = HpNominal(chooseNominal(skillValues, races.first()), spec.debuffNominalPercent(debuffPercent))
         StaminaValueResult(stamina, debuffPercent, scenarios.mapIndexed { i, scenario ->
             val group = enoughScenarios.indexOfFirst { it.enoughHpGroup == scenario.enoughHpGroup }
-            aggregateScenario(scenario, spec.count, races[i], enough[group])
-        })
+            aggregateScenario(scenario, spec.count, races[i], enough[group], nominal)
+        }, set, nominal)
     }
     return StaminaOutcome(spec, results, start.elapsedNow().inWholeMilliseconds, threads)
 }

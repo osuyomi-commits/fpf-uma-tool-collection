@@ -21,6 +21,7 @@ package io.github.mee1080.umasim.race.strength
 import io.github.mee1080.umasim.race.calc2.DebuffType
 import io.github.mee1080.umasim.race.calc2.FixedTemptation
 import io.github.mee1080.umasim.race.calc2.RaceCalculator
+import io.github.mee1080.umasim.race.calc2.RaceRandom
 import io.github.mee1080.umasim.race.calc2.RaceSetting
 import io.github.mee1080.umasim.race.calc2.RaceState
 import io.github.mee1080.umasim.race.calc2.SystemSetting
@@ -32,6 +33,7 @@ import io.github.mee1080.umasim.race.data.PositionKeepMode
 import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
 import io.github.mee1080.umasim.race.data.Style
 import io.github.mee1080.umasim.race.data.secondPerFrame
+import io.github.mee1080.umasim.race.data.styleSpCoef
 import io.github.mee1080.umasim.race.data2.getSkill
 import io.github.mee1080.umasim.race.data2.loadLocalSkillData
 import kotlinx.coroutines.runBlocking
@@ -276,13 +278,13 @@ class StaminaCheckTest {
 
     private fun request(
         style: String = "逃げ", stamina: String = "[1600]", count: Int = 100, skills: List<String> = emptyList(), extra: String = "",
-        fixed: Boolean = true,
+        fixed: Boolean = true, wisdom: Int = 1300,
     ): StaminaSpec {
         loaded
         val text = """
             {
               "course": {"racecourse": "中山", "surface": "芝", "distance": 2500},
-              "uma": {"speed": 1800, "stamina": 1500, "power": 1300, "guts": 1200, "wisdom": 1300,
+              "uma": {"speed": 1800, "stamina": 1500, "power": 1300, "guts": 1200, "wisdom": $wisdom,
                       "style": "$style", "distance_fit": "S", "surface_fit": "A", "style_fit": "A"},
               "control_skills": ${skills.joinToString(",", "[", "]") { "\"$it\"" }},
               "stamina_values": $stamina,
@@ -329,7 +331,11 @@ class StaminaCheckTest {
         assertFailsWith<InputException> { request(extra = """, "debuffs": {"ないデバフ": 1}""") }
         // 短距離だけのデバフは中山2500では使えない
         assertFailsWith<InputException> { request(extra = """, "debuffs": {"逃亡禁止令": 1}""") }
-        assertEquals(mapOf(DebuffType.StaminaEater to 2), request(extra = """, "debuffs": {"スタミナイーター": 2, "けん制": 0}""").debuffs)
+        // 【2026-12-19】debuffs を書いたら、相手の賢さ（debuff_wisdom）も要る
+        assertEquals(
+            mapOf(DebuffType.StaminaEater to 2),
+            request(extra = """, "debuffs": {"スタミナイーター": 2, "けん制": 0}, "debuff_wisdom": "always"""").debuffs,
+        )
     }
 
     // スタミナデバフの合計の想定を並べて比べる
@@ -519,6 +525,199 @@ class StaminaCheckTest {
         val lines = check(spec).toCsv().trim().lines()
         assertEquals(1 + 2 * 10, lines.size)
         assertEquals(1, lines.map { line -> line.count { it == ',' } }.toSet().size)
+    }
+
+    // ---- 持久力の使い方・実効HP（2026-12-19） ----
+
+    // 最大HP は式どおり（距離 ＋ 0.8 × 補正後のスタミナ × 脚質の係数）。回復・消費・デバフが無ければ、実効HP は名目も実際も最大HP と同じ
+    @Test
+    fun testMaxHpAndEffectiveWithoutHeal() {
+        val outcome = check(request(stamina = "[1200, 1600]", count = 40, fixed = false))
+        outcome.results.forEach { value ->
+            val r = value.scenarios.single()
+            val state = race(outcome.spec.setting(value.stamina, r.scenario), 1)
+            // 中山芝2500・逃げ（係数 0.95）
+            assertEquals(0.95, Style.NIGE.styleSpCoef)
+            assertEquals(2500 + 0.8 * state.setting.modifiedStamina * 0.95, r.hp.maxHp.mean, 1e-9)
+            assertEquals(0.0, r.hp.nominal.healPercent)
+            assertEquals(0.0, r.hp.nominal.drainPercent)
+            assertEquals(0.0, r.hp.nominal.debuffPercent)
+            assertEquals(r.hp.maxHp.mean, r.hp.effectiveNominal, 1e-9)
+            assertEquals(r.hp.maxHp.mean, r.hp.effectiveRealized.mean, 1e-9)
+            // 要るHP の目安は正で、体力が十分な側の消費なのでスタミナの値によらずおおむね同じ（10% 以内）
+            assertTrue(r.hp.required.mean > 0.0)
+        }
+        val (low, high) = outcome.results.map { it.scenarios.single().hp }
+        assertTrue(low.maxHp.mean < high.maxHp.mean)
+        assertTrue(abs(low.required.mean - high.required.mean) < 0.1 * high.required.mean)
+    }
+
+    // デバフの合計 % だけなら、実効HP ＝ 最大HP ×（1 − デバフ）。名目も実際も同じ
+    @Test
+    fun testEffectiveWithDebuffPercent() {
+        val r = check(request(stamina = "[1600]", count = 30, fixed = false, extra = """, "debuff_percents": [9]""")).results.single().scenarios.single()
+        assertEquals(9.0, r.hp.nominal.debuffPercent, 1e-12)
+        assertEquals(r.hp.maxHp.mean * 0.91, r.hp.effectiveNominal, 1e-6)
+        assertEquals(r.hp.maxHp.mean * 0.91, r.hp.effectiveRealized.mean, 1e-6)
+        assertEquals(9.0, r.hp.debuffPercent.mean, 1e-9)
+    }
+
+    // 回復スキルを足すと、名目の回復が効果量（スキルデータの 550 → 5.5%）だけ増える。発動した回は、最大HP × 5.5% が足される（捨てた分と入った分の和）
+    @Test
+    fun testHealNominalAndRealized() {
+        val plain = check(request(count = 60, fixed = false)).results.single()
+        val healed = check(request(count = 60, fixed = false, skills = listOf("円弧のマエストロ"))).results.single()
+        assertEquals(5.5, healed.nominal!!.healPercent - plain.nominal!!.healPercent, 1e-9)
+        val r = healed.scenarios.single()
+        val skill = r.hp.skills.single()
+        assertEquals("円弧のマエストロ", skill.skill.name)
+        assertTrue(skill.triggered.count > 0)
+        // 1回ずつ: 発動した回は 入った量 ＋ 捨てた量 ＝ 最大HP × 5.5%
+        val spec = request(count = 60, fixed = false, skills = listOf("円弧のマエストロ"))
+        var seen = 0
+        (0 until 60).forEach { i ->
+            val (_, state) = RaceCalculator(spec.measure.system, Random(RaceRandom.mixSeed(spec.measure.baseSeed, i.toLong()))).simulate(spec.setting(1600, spec.scenarios.single()))
+            val hp = state.hpUse()
+            val net = hp.skillNet[getSkill("円弧のマエストロ").id] ?: return@forEach
+            seen++
+            assertEquals(hp.maxHp * 0.055, net + hp.skillWaste.getValue(getSkill("円弧のマエストロ").id), 1e-9)
+        }
+        assertEquals(skill.triggered.count, seen)
+        // 名目の実効HP は 最大HP × 1.055、実際は入った分だけ（名目以下）
+        assertEquals(r.hp.maxHp.mean * 1.055, r.hp.effectiveNominal, 1e-6)
+        assertTrue(r.hp.effectiveRealized.mean <= r.hp.effectiveNominal + 1e-9)
+        assertEquals(r.hp.maxHp.mean + r.hp.healHp.mean, r.hp.effectiveRealized.mean, 1e-6)
+    }
+
+    // 持久力消費スキル（コーナー回復×。データは -200 → 2%）は名目の消費に入り、実効HP を減らす
+    @Test
+    fun testDrainSkill() {
+        val r = check(request(count = 40, fixed = false, skills = listOf("コーナー回復×"))).results.single().scenarios.single()
+        assertEquals(2.0, r.hp.nominal.drainPercent, 1e-9)
+        assertEquals(0.0, r.hp.nominal.healPercent, 1e-9)
+        assertEquals(r.hp.maxHp.mean * 0.98, r.hp.effectiveNominal, 1e-6)
+        assertTrue(r.hp.drainHp.mean > 0.0)
+        assertEquals(r.hp.maxHp.mean - r.hp.drainHp.mean, r.hp.effectiveRealized.mean, 1e-6)
+    }
+
+    // 回復スキルの発動は、スキルごとに賢さの発動率で抽選される（元のまま）。賢さを下げると、回復が入った回の割合が下がる
+    @Test
+    fun testHealActivationFollowsWisdom() {
+        fun rate(wisdom: Int) = check(request(count = 300, fixed = false, skills = listOf("円弧のマエストロ"), wisdom = wisdom))
+            .results.single().scenarios.single().hp.skills.single().triggered
+        val high = rate(1300)
+        val low = rate(200)
+        assertTrue(low.ci95.second < high.ci95.first, "賢さ200 ${low.rate} / 賢さ1300 ${high.rate}")
+    }
+
+    // 相手のデバフ1発ごとの判定: 焦り4発・相手の賢さ 300（発動率 max(100 − 9000/300, 20) = 70%）なら、当たる数が散らばり、平均は 4 × 0.7 に近い
+    @Test
+    fun testDebuffActivation() {
+        assertEquals(70.0, debuffActivateRate(300), 1e-12)
+        assertEquals(20.0, debuffActivateRate(50), 1e-12)
+        val judged = check(request(count = 400, fixed = false, extra = """, "debuffs": {"焦り": 4}, "debuff_wisdom": 300""")).results.single().scenarios.single()
+        val hits = judged.hp.debuffHitsDistribution.filterValues { it.count > 0 }.keys
+        assertTrue(hits.size >= 3 && hits.all { it in 0..4 }, "当たった数 $hits")
+        // 二項分布の標準誤差 sqrt(4×0.7×0.3/400) ≈ 0.046 の3倍以内
+        assertEquals(2.8, judged.hp.debuffHits.mean, 0.14)
+        assertEquals(2.8, judged.hp.nominal.debuffPercent, 1e-9)
+        // 当たった分だけ減る（1発 = 最大HP の 1%）
+        assertEquals(judged.hp.debuffHits.mean, judged.hp.debuffPercent.mean, 1e-9)
+        // always なら毎回4発
+        val always = check(request(count = 100, fixed = false, extra = """, "debuffs": {"焦り": 4}, "debuff_wisdom": "always"""")).results.single().scenarios.single()
+        assertEquals(setOf(4), always.hp.debuffHitsDistribution.filterValues { it.count > 0 }.keys)
+        assertEquals(4.0, always.hp.nominal.debuffPercent, 1e-9)
+        // 判定ありのほうが実効HP（実際）は多い
+        assertTrue(judged.hp.effectiveRealized.mean > always.hp.effectiveRealized.mean)
+    }
+
+    // debuff_wisdom の読み取り。debuffs を書いて debuff_wisdom が無ければ聞き返す。always は判定なし（null）
+    @Test
+    fun testDebuffWisdomInput() {
+        val missing = assertFailsWith<InputException> { request(extra = """, "debuffs": {"焦り": 4}""") }
+        assertTrue(missing.message!!.contains("debuff_wisdom"))
+        assertFailsWith<InputException> { request(extra = """, "debuff_wisdom": 1200""") }
+        assertFailsWith<InputException> { request(extra = """, "debuff_percents": [6], "debuff_wisdom": 1200""") }
+        assertFailsWith<InputException> { request(extra = """, "debuffs": {"焦り": 4, "けん制": 2}, "debuff_wisdom": {"焦り": 1200}""") }
+        assertFailsWith<InputException> { request(extra = """, "debuffs": {"焦り": 4}, "debuff_wisdom": 0""") }
+        assertFailsWith<InputException> { request(extra = """, "debuffs": {"焦り": 4}, "debuff_wisdom": "high"""") }
+        assertNull(request(extra = """, "debuffs": {"焦り": 4}, "debuff_wisdom": "always"""").debuffWisdoms)
+        assertEquals(mapOf(DebuffType.Aseri to 1200, DebuffType.Kensei to 1200), request(extra = """, "debuffs": {"焦り": 4, "けん制": 2}, "debuff_wisdom": 1200""").debuffWisdoms)
+        val mixed = request(extra = """, "debuffs": {"焦り": 4, "けん制": 2}, "debuff_wisdom": {"焦り": 900, "けん制": "always"}""")
+        assertEquals(mapOf(DebuffType.Aseri to 900), mixed.debuffWisdoms)
+        assertEquals(mapOf(DebuffType.Aseri to 90.0), mixed.setting(1600, mixed.scenarios.first()).debuffActivateRates)
+        // 結果の条件にも書く
+        val conditions = mixed.conditionsJson(1)
+        assertEquals("900", conditions["debuff_wisdom"]!!.jsonObject["焦り"].toString())
+        assertEquals("\"always\"", conditions["debuff_wisdom"]!!.jsonObject["けん制"].toString())
+    }
+
+    // エンジン: 当たる確率の指定が無ければ元のまま（全部当たり、乱数も引かない）。100% の指定や、持っていない種類の指定は、レースを変えない
+    @Test
+    fun testDebuffActivateRatesDefault() {
+        assertNull(RaceSetting().debuffActivateRates)
+        val base = setting(debuffs = mapOf(DebuffType.Aseri to 4))
+        (1L..20L).forEach { seed ->
+            val plain = race(base, seed)
+            listOf(mapOf(DebuffType.Aseri to 100.0), mapOf(DebuffType.Kensei to 50.0), emptyMap()).forEach { rates ->
+                val other = race(base.copy(debuffActivateRates = rates), seed)
+                assertEquals(plain.simulation.frames.map { it.sp }, other.simulation.frames.map { it.sp }, "$rates seed=$seed")
+            }
+            assertEquals(4, plain.simulation.frames.sumOf { it.triggeredDebuffs.size })
+        }
+    }
+
+    // 比べる組: 元の組の結果は compare_sets が無いときと同じ。回復を引いた組は、名目の回復がその分だけ減る。並びは組ごと
+    @Test
+    fun testCompareSets() {
+        val skills = listOf("円弧のマエストロ", "直線巧者")
+        val plain = check(request(stamina = "[1200, 1600]", count = 40, fixed = false, skills = skills))
+        val spec = request(
+            stamina = "[1200, 1600]", count = 40, fixed = false, skills = skills,
+            extra = """, "compare_sets": [{"label": "回復なし", "remove_skills": ["円弧のマエストロ"]}, {"label": "回復を足す", "add_skills": ["好転一息"]}]""",
+        )
+        assertEquals(3 * plain.spec.totalRaces, spec.totalRaces)
+        val outcome = check(spec)
+        assertEquals(listOf(BASE_SET_LABEL, BASE_SET_LABEL, "回復なし", "回復なし", "回復を足す", "回復を足す"), outcome.results.map { it.set!!.label })
+        // 元の組は、hp と set 以外の欄が1ビットも変わらない
+        fun core(o: StaminaOutcome) = o.toJson(emptyMap())["results"]!!.jsonArray.take(2).map { v ->
+            v.jsonObject["scenarios"]!!.jsonArray.map { s -> s.jsonObject.filterKeys { it != "hp" } }
+        }
+        assertEquals(core(plain), core(outcome))
+        val base = outcome.results[1].nominal!!
+        assertEquals(base.healPercent - 5.5, outcome.results[3].nominal!!.healPercent, 1e-9)
+        assertEquals(base.healPercent + 5.5, outcome.results[5].nominal!!.healPercent, 1e-9)
+        // 入力の誤り
+        assertFailsWith<InputException> { request(skills = skills, extra = """, "compare_sets": [{"label": "x", "remove_skills": ["好転一息"]}]""") }
+        assertFailsWith<InputException> { request(skills = skills, extra = """, "compare_sets": [{"label": "x", "add_skills": ["直線巧者"]}]""") }
+        assertFailsWith<InputException> { request(skills = skills, extra = """, "compare_sets": [{"label": "$BASE_SET_LABEL", "add_skills": ["好転一息"]}]""") }
+        assertFailsWith<InputException> { request(skills = skills, extra = """, "compare_sets": [{"label": "x"}]""") }
+        assertFailsWith<InputException> { request(skills = skills, extra = """, "compare_sets": [{"label": "x", "add": ["好転一息"]}]""") }
+        assertFailsWith<InputException> { request(skills = skills, extra = """, "compare_sets": []""") }
+    }
+
+    // 新しい欄: JSON の hp・CSV の後ろの列・グラフのデータの hp。CSV の前からの列はそのまま
+    @Test
+    fun testHpOutputs() {
+        val outcome = check(request(stamina = "[1200]", count = 20, fixed = false, skills = listOf("円弧のマエストロ")))
+        val scenario = outcome.toJson(emptyMap())["results"]!!.jsonArray[0].jsonObject["scenarios"]!!.jsonArray[0].jsonObject
+        val hp = scenario["hp"]!!.jsonObject
+        listOf("max_hp", "nominal_percent", "effective_hp_nominal", "realized", "debuff_hits", "effective_hp_realized", "required_hp", "required_hp_p90", "hp_margin", "skills")
+            .forEach { assertNotNull(hp[it], it) }
+        val header = outcome.toCsv().lines().first()
+        assertTrue(
+            header.startsWith(
+                "stamina,debuff_percent,id,label,n,max_spurt_rate,max_spurt_rate_ci95_low,max_spurt_rate_ci95_high,finish_rate,finish_rate_ci95_low,finish_rate_ci95_high," +
+                        "stamina_keep_rate,stamina_keep_rate_ci95_low,stamina_keep_rate_ci95_high,stamina_keep_distance_mean_m,mean_time_seconds,enough_hp_mean_time_seconds," +
+                        "time_loss_all_n,time_loss_all_mean_seconds,time_loss_all_ci95_low,time_loss_all_ci95_high," +
+                        "time_loss_without_max_spurt_n,time_loss_without_max_spurt_mean_seconds,time_loss_without_max_spurt_ci95_low,time_loss_without_max_spurt_ci95_high," +
+                        "temptation_rate,temptation_seconds_mean,lead_competition_seconds_mean,overlap_seconds_mean,set,"
+            )
+        )
+        assertTrue(header.contains("effective_hp_nominal") && header.contains("required_hp_mean"))
+        val case = outcome.chartJson()["cases"]!!.jsonArray[0].jsonObject
+        assertEquals("\"$BASE_SET_LABEL\"", case["set"].toString())
+        assertNotNull(case["hp"]!!.jsonObject["effective_hp_nominal"])
     }
 
     // Wilson の信頼区間（0 と 100% でも幅が出る）

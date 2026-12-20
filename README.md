@@ -13,15 +13,15 @@
 
 ### チャンミ・LoH（対人）
 
-前提のデッキと使える SP を決めて、取れるスキルと必要 SP を出す（uma-checker）→ 育てるキャラを前提に、そのスキルの強さを確かめて点数にする → 予算の中で点数の合計が大きい組を選ぶ → 取るスキルを持たせて必要スタミナを比べる → デッキで取れない・予算に入らない強いスキル（因子化要件）を出す（uma-checker）→ 自分の因子とサーバーの因子一覧から親を選び、継承率と、埋まらないぶんを補うサポカ・借りるならどの親かを確かめる → できた個体を評価する。
+前提のデッキと使える SP を決めて、取れるスキルと必要 SP を出す（uma-checker）→ 育てるキャラを前提に、そのスキルの強さを確かめて点数にする → 予算の中で点数の合計が大きい組を選ぶ → 取るスキルを持たせて必要スタミナを比べる → デッキで取れない・予算に入らない強いスキル（因子化要件）を出す（uma-checker）→ 親の組を設計する（ウマ娘設計図）→ 因子を集める → 集めた因子に点数を付け、継承率と、埋まらないぶんを補うサポカ・借りるならどの親かも見て使う親を決める → 育成のあと、できた個体を評価する。
 → [docs/flows/champ-loh.md](docs/flows/champ-loh.md)
 
 ### 技能試験
 
-育成ウマ娘とサポカを決め、見る用さんのシートで全スキルに技能試験の点を振る → その点で因子（親にする個体）に点数を付けて親を選ぶ → 育成の後、技能試験の点数（ステータスとスキルの点にスキルごとのボーナスが付く）が最大になるスキルの取り方を決める。
+育成ウマ娘とサポカを決め、見る用さんのシートで全スキルに技能試験の点を振る → 因子の設計を決める（ウマ娘設計図）→ 因子を集める → その点で因子に点数を付けて因子を作っていく → 使う因子を選ぶ → 育成の後、技能試験の点数（ステータスとスキルの点にスキルごとのボーナスが付く）が最大になるスキルの取り方を決める。
 → [docs/flows/exam.md](docs/flows/exam.md)
 
-### 因子の在庫をサーバーで共有する
+### 因子をサーバーで共有する
 
 自分の因子や、ウマ娘DB・chronogenesis.net・X などで見つけた因子を、同じ形式の CSV にしてサーバーで共有します。借りる親を探すときに使えます。サーバーの因子一覧シートも、Claude が読んで借りる親のおすすめに使えます（`/factor-plan`）。
 → [docs/share/inventory-format.md](docs/share/inventory-format.md)
@@ -41,6 +41,7 @@
 | へろへろさんの因子情報抽出システム | 因子のスクショを文字にする | [herohero-factor-ocr.md](docs/tools/herohero-factor-ocr.md) |
 | しなちくさんのウマ娘スキルツールズ | 取るスキルの構成（補助。Claude は使わない） | [shinachiku-skill-tools.md](docs/tools/shinachiku-skill-tools.md) |
 | umasim のデータ | スキル・キャラ・サポカのデータ（各自が取ってくる） | [umasim-data.md](docs/tools/umasim-data.md) |
+| umaishow の相性の表 | キャラどうしの相性、親の組の6枠の相性値（G1 の勝ち鞍の加算込み）、継承固有の候補に添える相性値と祖の継承率の見込み（各自が取ってくる） | [umaishow.md](docs/tools/umaishow.md) |
 | れがさんのレースシステムのまとめ資料 | レースの仕組みの基礎知識 | [race-system-pdf.md](docs/tools/race-system-pdf.md) |
 | umasim の計算の道具（試作） | 発動しうる全スキルの強さを測る、発動する位置と位置ごとの強さを出す、想定の個体に持たせる緑スキルの案を出す、スタミナが足りないときの遅れを分布のグラフで出す（`engine/umasim` の MCP。別のリポジトリから取ってくる） | [umasim-mcp.md](docs/tools/umasim-mcp.md) |
 | UMACAPTURE（検証中） | 録画から因子を読んで CSV にする | [umacapture.md](docs/tools/umacapture.md) |
@@ -77,14 +78,14 @@
 | `/skill-strength` | 育てるキャラを前提に、スキルの強さを確かめて点数にし、予算の中で取るスキルの組を選ぶ。測る前に [想定ステータス](docs/assumed-status.md) を決める |
 | `/stamina-check` | 取るスキルを持たせて、スタミナが必ず足りる場合より何秒遅れるかを比べる |
 | `/factor-req` | 因子化要件（強いのにデッキで取れない・予算に入らないスキル）と、有用なサポカ |
-| `/factor-inventory` | ゲーム画面や、ウマ娘DB・chronogenesis.net の因子のスクショなどから因子の在庫を作る |
+| `/factor-inventory` | ゲーム画面や、ウマ娘DB・chronogenesis.net の因子のスクショなどから自分の因子を記録する |
 | `/factor-plan` | 自分の因子とサーバーの因子一覧から、親の組の継承率（スキルごと）、埋まらないぶんを補うおすすめのサポカ、レンタルのおすすめを出す |
 | `/pvp-eval` | 対人の評価カード |
 | `/exam-score` | 技能試験の点数 |
-| `/server-share` | 在庫をサーバーで共有する |
+| `/server-share` | 自分の因子をサーバーで共有する |
 | `/uma-update` | このフォルダを新しい版にする |
 
-新しい版が出たら、Claude に「更新して」と頼むだけで新しくできます。自分の在庫と記録はそのまま残ります（→ [SETUP.md](SETUP.md) の「新しい版にする」。変わったことは [CHANGELOG.md](CHANGELOG.md)）。
+新しい版が出たら、Claude に「更新して」と頼むだけで新しくできます。自分の因子と記録はそのまま残ります（→ [SETUP.md](SETUP.md) の「新しい版にする」。変わったことは [CHANGELOG.md](CHANGELOG.md)）。
 
 Claude はゲームの数値を記憶で答えないように作ってあります。答えには、どのツールの結果か・どの資料の何ページかが付きます。
 
@@ -92,5 +93,5 @@ umasim の計算の道具は試作です（[umasim-mcp.md](docs/tools/umasim-mcp
 
 ## このリポジトリについて
 
-- このリポジトリ全体は AGPL-3.0 です（[LICENSE](LICENSE)）。umasim（mee1080 さん作、AGPL-3.0）のデータとコードを使っています。計算の部品 `engine/umasim` は、元の umasim に手を加えた派生版です（変えた所は `engine/umasim/CHANGES.md`）。紹介している第三者のツール・シート・ゲームの名称と画像の権利は、それぞれの作者・権利者にあり、利用条件は各作者に従います（[docs/rules.md](docs/rules.md)）。
+- このリポジトリ全体は AGPL-3.0 です（[LICENSE](LICENSE)）。umasim（mee1080 さん作、AGPL-3.0）のデータとコードと、umaishow（ウマ娘相性表。mee1080 さん作、AGPL-3.0。https://github.com/mee1080/umaishow ）の相性の表（各自が取ってくる）を使っています。計算の部品 `engine/umasim` は、元の umasim に手を加えた派生版です（変えた所は `engine/umasim/CHANGES.md`）。紹介している第三者のツール・シート・ゲームの名称と画像の権利は、それぞれの作者・権利者にあり、利用条件は各作者に従います（[docs/rules.md](docs/rules.md)）。
 - 作る人向けの設計は [docs/DESIGN.md](docs/DESIGN.md) にあります。

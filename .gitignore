@@ -4,7 +4,7 @@
 data/*
 !data/README.md
 
-# 自分の因子の在庫・サーバーから取ってきた共有の在庫
+# 自分の因子・サーバーから取ってきた共有の因子
 inventory/*
 !inventory/README.md
 

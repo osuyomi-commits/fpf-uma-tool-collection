@@ -30,18 +30,18 @@ class UpdateTest(unittest.TestCase):
             setattr(update, name, value)
         # 今の版
         self.old = {"CLAUDE.md": "古い説明\n", "docs/a.md": "a1\n", "docs/b.md": "b1\n", "docs/gone.md": "消える\n",
-                    "docs/gone2.md": "消える2\n", "inventory/README.md": "在庫の説明1\n"}
+                    "docs/gone2.md": "消える2\n", "inventory/README.md": "因子の説明1\n"}
         for path, text in self.old.items():
             self.put(path, text)
         self.put("update-source.json", json.dumps({"repo": "someone/tools", "branch": "main"}))
         update.write_json("update-manifest.json", self.manifest("2026.12.13", self.old))
         # 使う人の物
-        self.put("inventory/my-inventory.csv", "自分の在庫\n")
+        self.put("inventory/my-inventory.csv", "自分の因子\n")
         self.put("records/skill-strength/x.csv", "記録\n")
         self.put("CLAUDE.local.md", "自分用\n")
         # 新しい版
         self.new = {"CLAUDE.md": "新しい説明\n", "docs/a.md": "a2\n", "docs/b.md": "b1\n", "docs/c.md": "c1\n",
-                    "inventory/README.md": "在庫の説明2\n",
+                    "inventory/README.md": "因子の説明2\n",
                     "CHANGELOG.md": "# 変更点\n\n## 2026.12.20\n\n- c を足した\n\n## 2026.12.13\n\n- 最初の版\n"}
         self.release("2026.12.20", self.new)
 
@@ -94,7 +94,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.get("docs/c.md"), "c1\n")
         self.assertIsNone(self.get("docs/gone.md"))
         self.assertEqual(self.get("docs/gone2.md"), "自分で直した消える2\n")
-        self.assertEqual(self.get("inventory/README.md"), "在庫の説明2\n")
+        self.assertEqual(self.get("inventory/README.md"), "因子の説明2\n")
         for path in ("inventory/my-inventory.csv", "records/skill-strength/x.csv", "CLAUDE.local.md"):
             self.assertEqual(self.get(path).encode("utf-8"), before[path.replace("/", os.sep)])
         self.assertEqual(update.local_manifest()["version"], "2026.12.20")
@@ -122,7 +122,7 @@ class UpdateTest(unittest.TestCase):
             self.assertFalse(update.is_safe(path), path)
             self.release("2026.12.20", self.new, manifest=self.manifest("2026.12.20", {path: "x"}))
             self.assertEqual(self.run_main("apply", "--yes")[0], 1, path)
-        self.assertEqual(self.get("inventory/my-inventory.csv"), "自分の在庫\n")
+        self.assertEqual(self.get("inventory/my-inventory.csv"), "自分の因子\n")
 
     def test_途中で失敗したら元に戻す(self):
         before = self.snapshot()

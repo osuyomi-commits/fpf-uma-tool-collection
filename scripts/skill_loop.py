@@ -4,6 +4,7 @@
 
 使い方（リポジトリの直下で実行する）:
     python scripts/skill_loop.py <候補の表.csv か .json> --budget <想定SP>
+        （候補に「選択」の列があれば、選択式の金の選択肢ごとに組を選び直した比べも出す）
         [--control-skill <名前>]...      段階1の対照のスキル（何回でも）。JSON の control_skills でもよい
         [--base-request <入力.json>]     段階1の入力の JSON（course・uma・position_keep などを次の回の入力に引き継ぐ）
         [--prev <前の回の結果.json>]     前の回の --out の JSON。組が変わったかを出す
@@ -12,7 +13,7 @@
         [--json]                         表の代わりに JSON を画面に出す
 
 候補の表（CSV は 1 行目が見出し。JSON は {"budget":…, "control_skills":[…], "candidates":[{…}]} か、候補だけの配列）:
-    スキル名, 必要SP, 点数, CI95下, CI95上, 区分, 系統, 段, 継承固有, 入れる, レア, MCP名
+    スキル名, 必要SP, 点数, CI95下, CI95上, 区分, 系統, 段, 継承固有, 入れる, レア, MCP名, 選択, 前提で取る
     - 必要SP は uma-checker の CSV の requiredSp の数字（そのまま入れる。2026-12-17 にサイトの JS で確かめた）。
       上位の数え方は、金と ◎ で違う。
         金: 行の値は金だけで、下位の白を含まない。金を取るときは「白＋金」を払う（金を取ったら白は持たないが、SP は使う）。
@@ -21,15 +22,28 @@
     - 点数は縮む秒数（組の中は抜くと遅れる秒数、組の外は足すと縮む秒数）。空なら「未計測」で取らない。
     - 区分は表示用（段階0の一覧／デッキの一覧に無い／継承固有 など）。
     - 系統は、上位と下位の組に同じ名前を付ける（付けなければ単独）。段は「上位」か「下位」（金・◎ と 白・○ でもよい）。
-    - 継承固有は 1／0（スキル名が「（継承）」で終わるときは自動で 1）。入れる は 1／0。
+    - 継承固有は 1／0（スキル名が「（継承）」「（継承進化）」で終わるときは自動で 1）。入れる は 1／0。
+      「（継承進化）」で終わる名前は継承進化固有（docs/premises/parents-and-inherit.md の 6-3）。持ち主の衣装を親に置いたときだけ取れ、
+      同じ名前の「（継承）」の行とはどちらか1つ。親は2人なので、継承進化固有は2個まで（継承固有の6個にも数える）。
     - レアは金スキルなら 1（上位の SP の数え方と、次の回で名前を挙げて測るために使う）。MCP名は umasim の道具に渡す名前（省略可。
-      「（継承）」で終わる名前は「名前|inherit」に直す）。
+      「（継承）」で終わる名前は「名前|inherit」、「（継承進化）」で終わる名前は「名前|special」に直す）。
+    - 選択は、選択式の金（サポカのイベントで金を候補から1つ選ぶもの。uma-checker の CSV の goldChoice）の印。
+      同じ選択の金には同じグループの名前を書く（例「G1」）。1つのグループからは1つの選択肢しか取れない。
+      選択肢はふつうスキルごと（グループの名前だけを書けばよい）。ある選択肢を選んだときにだけ取れるほかのスキル
+      （金の選択を替えた CSV にだけ出る白など）があれば、両方に「グループ:選択肢」（例「G1:金A」）と書いてそろえる。
+    - 前提で取るは 1／0。前提の進化スキルの元の金（進化スキルは元の金を取ったうえで進化し、元の金の効果は進化スキルに
+      置き換わる。2026-12-19 ユーザー確認）に 1 を付ける。SP だけを先に予算から払い、点数は 0 として扱い、
+      次の回の測り方の入力には入れない（効果は進化スキルとして対照のスキルに入っているため）。
 
 取り方（SKILL.md の段階2の 3〜4 と同じ）:
     1. 「入れる」を先に入れて、予算から引く。危険回避・ポジションセンス・アオハル点火・賢・アオハル燃焼・賢は、
-       候補にあれば必ず「入れる」（決まり）。
+       候補にあれば必ず「入れる」（決まり）。おひとり様◎・○・勝負師・ラッキーセブン・スーパーラッキーセブン・やまっけは、
+       測った点数があっても 0 として扱い、取らない（使わない決まり。docs/assumed-status.md の 3）。
     2. 残りを点数の高い順に見て、残りの予算に入るものを取る（入らないものは飛ばす）。点数 0 以下・未計測は取らない。
-    3. 1 つの系統からは 1 つだけ。継承固有は「入れる」と合わせて 6 個まで。
+    3. 1 つの系統からは 1 つだけ。継承固有は「入れる」と合わせて 6 個まで（うち継承進化固有は 2 個まで。同じ名前の継承固有と
+       継承進化固有はどちらか1つ）。選択式の金は、1 つのグループから 1 つの選択肢だけ。
+    選択式の金があれば、グループごとに選択肢を1つに決めて（ほかの選択肢を候補から外して）同じ取り方で選び直し、
+    点数の和を並べる（どれを選ぶかの案。決めるのは本人）。ほかのグループは、そのとき自由に選ぶ。
     点数の和は別々に測った秒数の和で、重なりを含まない。CI95 をまとめる式は作らない（並べるだけ）。
 
 決まり:
@@ -57,8 +71,16 @@ import uma_data  # noqa: E402  同じフォルダの uma_data.py（日本語の�
 # 候補にあれば必ず「入れる」にするスキル（SKILL.md 段階2の 3。2026-12-17 ユーザー）
 FORCED_NAMES = ("危険回避", "ポジションセンス", "アオハル点火・賢", "アオハル燃焼・賢")
 
+# 使わない決まりで、点数を 0 として扱うスキル（docs/assumed-status.md の 3「使わない」）。
+# umasim の1人の測り方では条件（同じ作戦が自分だけ・抽選）が満たされて点数が出るが、チャンミ・LoH では出ない前提にする。
+ZERO_NAMES = ("おひとり様◎", "おひとり様○", "勝負師", "ラッキーセブン", "スーパーラッキーセブン", "やまっけ")
+
 # 継承固有の採用上限（親2人＋祖4人）
 INHERIT_MAX = 6
+# 継承進化固有の採用上限（親に置いたときだけ取れる。親は2人。2026-12-19 本人）
+INHERIT_EVO_MAX = 2
+INHERIT_SUFFIXES = ("（継承）", "(継承)")
+INHERIT_EVO_SUFFIXES = ("（継承進化）", "(継承進化)")
 
 # 全スキルを測るときに除く区分（SKILL.md の「umasim で測る」の 4）
 OUTSIDE_EXCLUDE_RARITIES = ["rare", "unique", "evo", "scenario", "special", "minus"]
@@ -78,6 +100,8 @@ ALIASES = {
     "rare": ("レア", "金", "rare"),
     "includes_lower": ("下位を含む", "includes_lower"),
     "mcp_name": ("MCP名", "mcp_name"),
+    "choice": ("選択", "選択式", "choice", "gold_choice"),
+    "premise": ("前提で取る", "前提", "premise"),
 }
 
 TRUE_WORDS = ("1", "true", "yes", "y", "t", "はい", "○", "〇", "入れる", "継承固有", "金", "レア", "あり", "有")
@@ -138,6 +162,19 @@ def to_tier(value):
     raise LoopError("段が読めません: %r（「上位」か「下位」、または 金・白・◎・○ にしてください）" % value)
 
 
+def to_choice(value, name):
+    """「選択」の列を (グループ, 選択肢) にする。空なら None。選択肢を書かなければスキル名を選択肢にする。"""
+    text = unicodedata.normalize("NFKC", str(value or "")).strip()
+    if text == "":
+        return None
+    if ":" in text:
+        group, option = [t.strip() for t in text.split(":", 1)]
+        if not group or not option:
+            raise LoopError("%s の選択が読めません: %r（「グループ」か「グループ:選択肢」にしてください）" % (name, value))
+        return (group, norm(option))
+    return (text, norm(name))
+
+
 def pick(row, key):
     """列名の別名のどれかで値を取る。"""
     for alias in ALIASES[key]:
@@ -156,7 +193,8 @@ def normalize_candidates(rows):
         sp = to_float(pick(row, "sp"), "%s の必要SP" % name)
         if sp is None:
             raise LoopError("%s の必要SP が空です。uma-checker の数字を入れてください" % name)
-        inherit = to_bool(pick(row, "inherit")) or name.endswith("（継承）") or name.endswith("(継承)")
+        inherit_evo = name.endswith(INHERIT_EVO_SUFFIXES)
+        inherit = to_bool(pick(row, "inherit")) or name.endswith(INHERIT_SUFFIXES) or inherit_evo
         cands.append({
             "idx": i,
             "name": name,
@@ -168,16 +206,31 @@ def normalize_candidates(rows):
             "family": (pick(row, "family") or "").strip(),
             "tier": to_tier(pick(row, "tier")),
             "inherit": inherit,
+            "inherit_evo": inherit_evo,
             "must": to_bool(pick(row, "must")),
             "must_reason": "本人が入れる" if to_bool(pick(row, "must")) else "",
             "rare": to_bool(pick(row, "rare")),
             "includes_lower": None,  # 下の後処理で決める
             "mcp_name": (pick(row, "mcp_name") or "").strip(),
+            "choice": to_choice(pick(row, "choice"), name),
+            "premise": to_bool(pick(row, "premise")),
         })
     names = [norm(c["name"]) for c in cands]
     dup = sorted(set(n for n in names if names.count(n) > 1))
     if dup:
         raise LoopError("同じスキル名が 2 回あります: %s" % "、".join(dup))
+    for c in cands:
+        if c["premise"]:
+            # 前提の進化スキルの元の金: SP だけ払う（点数は 0。効果は進化スキルに置き換わる）
+            c["must"] = True
+            c["must_reason"] = "前提の進化スキルの元の金（SP だけ払う・点数 0）"
+            c["score"], c["lo"], c["hi"] = 0.0, None, None
+    for c in cands:
+        c["zero"] = False
+        if norm(c["name"]) in [norm(n) for n in ZERO_NAMES] and not c["must"]:
+            # 使わない決まり: 測った点数があっても 0 として扱う（取らない）
+            c["zero"] = True
+            c["score"], c["lo"], c["hi"] = 0.0, None, None
     for c in cands:
         if norm(c["name"]) in [norm(n) for n in FORCED_NAMES] and not c["must"]:
             c["must"] = True
@@ -268,6 +321,32 @@ def paid_sp(c, fams, held):
     return c["sp"] if c["includes_lower"] else c["sp"] + lower["sp"]
 
 
+def choice_conflicts(c, held, replacing=None):
+    """c を持つと、選択式の金の「1 グループに 1 つの選択肢」に反する持ち物（候補の並び）を返す。replacing は入れ替える持ち物。"""
+    if not c["choice"]:
+        return []
+    group, option = c["choice"]
+    return [h for h in held.values()
+            if h is not replacing and h is not c and h["choice"] and h["choice"][0] == group and h["choice"][1] != option]
+
+
+def inherit_base(c):
+    """継承固有・継承進化固有の行の、もとのスキル名（それ以外は None）。"""
+    for suffix in INHERIT_SUFFIXES + INHERIT_EVO_SUFFIXES:
+        if c["name"].endswith(suffix):
+            return norm(c["name"][:-len(suffix)])
+    return None
+
+
+def evo_conflicts(c, held):
+    """同じ名前の継承固有と継承進化固有は、どちらか1つしか持てない（親に置けば継承進化固有、祖なら継承固有）。"""
+    base = inherit_base(c)
+    if base is None:
+        return []
+    return [h for h in held.values()
+            if h is not c and inherit_base(h) == base and h.get("inherit_evo") != c.get("inherit_evo")]
+
+
 def select(cands, budget, inherit_max=INHERIT_MAX):
     """点数の高い順に予算に入るものを全部取る。戻り値は結果の dict（measure は別に足す）。"""
     fams = build_families(cands)
@@ -279,6 +358,9 @@ def select(cands, budget, inherit_max=INHERIT_MAX):
     def inherit_count():
         return sum(1 for h in held.values() if h["inherit"])
 
+    def evo_count():
+        return sum(1 for h in held.values() if h.get("inherit_evo"))
+
     # 1. 「入れる」を先に
     forced = [c for c in cands if c["must"]]
     # 同じ系統で上位が入るなら、下位は持たない（上位を先に処理する）
@@ -287,6 +369,19 @@ def select(cands, budget, inherit_max=INHERIT_MAX):
         cur = held.get(family_key(c))
         if cur is not None and (cur["tier"] == "upper" or cur is c):
             continue  # 上位をもう持っている（下位は持てない）
+        clash = choice_conflicts(c, held, cur)
+        if clash:
+            warnings.append("「入れる」の %s は、選択式の金で同じ選択（%s）の %s と両方は取れません。%s は入れませんでした"
+                            % (c["name"], c["choice"][0], "・".join(h["name"] for h in clash), c["name"]))
+            skip_reason[c["name"]] = "選択式の金で、同じ選択（%s）の %s を入れた" % (c["choice"][0], "・".join(h["name"] for h in clash))
+            continue
+        evo_clash = evo_conflicts(c, held)
+        if evo_clash or (c.get("inherit_evo") and evo_count() >= INHERIT_EVO_MAX):
+            reason = ("同じ名前の %s と両方は取れない（親に置けば継承進化固有、祖なら継承固有）" % evo_clash[0]["name"] if evo_clash
+                      else "継承進化固有は親2人の分の %d 個まで" % INHERIT_EVO_MAX)
+            warnings.append("「入れる」の %s は入れませんでした（%s）" % (c["name"], reason))
+            skip_reason[c["name"]] = reason
+            continue
         spent += paid_sp(c, fams, held)
         held[family_key(c)] = c
     forced_names = sorted(set(c["name"] for c in held.values() if c["must"]))
@@ -305,11 +400,25 @@ def select(cands, budget, inherit_max=INHERIT_MAX):
         if c["score"] is None:
             skip_reason[c["name"]] = "未計測（点数が無い）"
             continue
+        if c.get("zero"):
+            skip_reason[c["name"]] = "使わない決まり（チャンミ・LoH では出ない前提で点数 0）"
+            continue
         if c["score"] <= 0:
             skip_reason[c["name"]] = "点数が 0 以下"
             continue
         if cur is not None and (cur["tier"] == "upper" or c["tier"] != "upper"):
             skip_reason[c["name"]] = "同じ系統の %s を取った" % cur["name"]
+            continue
+        clash = choice_conflicts(c, held, cur)
+        if clash:
+            skip_reason[c["name"]] = "選択式の金で、同じ選択（%s）の %s を取った" % (c["choice"][0], "・".join(h["name"] for h in clash))
+            continue
+        evo_clash = evo_conflicts(c, held)
+        if evo_clash:
+            skip_reason[c["name"]] = "同じ名前の %s を取った（親に置けば継承進化固有、祖なら継承固有のどちらか1つ）" % evo_clash[0]["name"]
+            continue
+        if c.get("inherit_evo") and evo_count() >= INHERIT_EVO_MAX:
+            skip_reason[c["name"]] = "継承進化固有は親2人の分の %d 個まで" % INHERIT_EVO_MAX
             continue
         # ここに来るのは、系統がまだ空か、下位を持っていて上位に替える場合
         extra = paid_sp(c, fams, held)
@@ -335,7 +444,8 @@ def select(cands, budget, inherit_max=INHERIT_MAX):
             "score": c["score"], "ci_low": c["lo"], "ci_high": c["hi"],
             "must": c["must"], "must_reason": c["must_reason"] if c["must"] else "",
             "family": c["family"], "tier": c["tier"], "inherit": c["inherit"], "rare": c["rare"],
-            "mcp_name": mcp_name(c),
+            "mcp_name": mcp_name(c), "choice": c["choice"][0] if c["choice"] else "",
+            "premise": c["premise"],
         })
     selected.sort(key=lambda s: (-(s["score"] if s["score"] is not None else float("-inf")), s["name"]))
     total_sp = sum(s["sp_paid"] for s in selected)
@@ -360,11 +470,19 @@ def select(cands, budget, inherit_max=INHERIT_MAX):
             "ci_low": c["lo"], "ci_high": c["hi"], "family": c["family"], "tier": c["tier"],
             "inherit": c["inherit"], "rare": c["rare"], "mcp_name": mcp_name(c),
             "reason": skip_reason.get(c["name"], "取らなかった"),
-            "measure_case": "入れた場合", "replaces": "",
+            "measure_case": "入れた場合", "replaces": "", "replaces_all": [],
+            "choice": c["choice"][0] if c["choice"] else "",
         }
         if key in held_lower_fams and c["tier"] == "upper":
             item["measure_case"] = "下位を上位に替えた場合"
             item["replaces"] = held[key]["name"]
+            item["replaces_all"] = [held[key]["name"]]
+        clash = choice_conflicts(c, held, held.get(key))
+        if clash:
+            # 選択式の金で、組が別の選択肢を持っている: その選択肢の持ち物を抜いて測る（同じ系統の下位を持っていればそれも抜く）
+            item["measure_case"] = "選択を替えた場合"
+            item["replaces_all"] = [h["name"] for h in clash] + item["replaces_all"]
+            item["replaces"] = "・".join(item["replaces_all"])
         not_taken.append(item)
     not_taken.sort(key=lambda n: (-(n["score"] if n["score"] is not None else float("-inf")), n["name"]))
     return {
@@ -374,18 +492,76 @@ def select(cands, budget, inherit_max=INHERIT_MAX):
         "remaining": budget - total_sp,
         "score_sum": round(sum(s["score"] for s in selected if s["score"] is not None), 6),
         "inherit_count": sum(1 for s in selected if s["inherit"]),
+        "premise_sp": sum(s["sp_paid"] for s in selected if s["premise"]),
         "inherit_max": inherit_max,
         "forced": forced_names,
         "not_taken": not_taken,
         "not_held": not_held,
+        "choice_held": choice_held(cands, held),
         "warnings": warnings,
     }
 
 
+def choice_groups(cands):
+    """選択式の金のグループ → 選択肢の並び（出てきた順）。選択肢は {"option": キー, "names": [スキル名…]}。"""
+    groups = {}
+    for c in cands:
+        if not c["choice"]:
+            continue
+        group, option = c["choice"]
+        opts = groups.setdefault(group, [])
+        for o in opts:
+            if o["option"] == option:
+                o["names"].append(c["name"])
+                break
+        else:
+            opts.append({"option": option, "names": [c["name"]]})
+    return groups
+
+
+def choice_held(cands, held):
+    """グループごとに、組が持っている選択肢のスキル名（持っていなければ空）。"""
+    out = []
+    for group in choice_groups(cands):
+        names = [h["name"] for h in held.values() if h["choice"] and h["choice"][0] == group]
+        out.append({"group": group, "held": names})
+    return out
+
+
+def compare_choices(cands, budget, inherit_max=INHERIT_MAX):
+    """選択式の金のグループごとに、選択肢を1つに決めて（ほかの選択肢を候補から外して）選び直し、点数の和を並べる。
+
+    ほかのグループは、そのとき自由に選ぶ（グループの数が多くても組み合わせを全部は回さない）。
+    戻り値は [{"group", "options": [{"names", "taken", "score_sum", "total_sp", "remaining", "selected"}], "best", "warnings"}]。
+    """
+    out = []
+    for group, opts in choice_groups(cands).items():
+        rows = []
+        for o in opts:
+            sub = [c for c in cands if not (c["choice"] and c["choice"][0] == group and c["choice"][1] != o["option"])]
+            r = select(sub, budget, inherit_max)
+            names = [s["name"] for s in r["selected"]]
+            rows.append({"names": o["names"], "taken": [n for n in o["names"] if n in names],
+                         "score_sum": r["score_sum"], "total_sp": r["total_sp"], "remaining": r["remaining"],
+                         "selected": names})
+        warnings = []
+        if len(opts) < 2:
+            warnings.append("選択 %s の選択肢が 1 つしかありません。ほかの選択肢の金も候補の表に入れてください（skill-pt の --alt）" % group)
+        best = max(rows, key=lambda x: x["score_sum"]) if rows else None
+        ties = [x for x in rows if best is not None and x["score_sum"] == best["score_sum"]]
+        out.append({"group": group, "options": rows,
+                    "best": "・".join(best["names"]) if best is not None and len(ties) == 1 else "",
+                    "warnings": warnings})
+    return out
+
+
 def mcp_name(c):
-    """umasim の道具に渡すスキル名。「（継承）」で終わるものは「名前|inherit」にする。"""
+    """umasim の道具に渡すスキル名。「（継承）」で終わるものは「名前|inherit」、「（継承進化）」は「名前|special」にする。"""
     if c["mcp_name"]:
         return c["mcp_name"]
+    for suffix in INHERIT_EVO_SUFFIXES:
+        if c["name"].endswith(suffix):
+            return c["name"][:-len(suffix)] + "|special"
     for suffix in ("（継承）", "(継承)"):
         if c["name"].endswith(suffix):
             return c["name"][:-len(suffix)] + "|inherit"
@@ -403,6 +579,7 @@ def build_requests(result, control_skills, base_request=None):
     - 組の外_まとめ: 対照＝段階1の対照＋組、target_skills を省略（白・継承固有を全部）。
     - 組の外_金: 取らなかった金（レア）を名前で挙げて測る。
     - 上位に替えた場合: 下位だけを取った系統の上位を、下位を抜いた対照で測る。
+    - 選択を替えた場合: 選択式の金で組が別の選択肢を持っているとき、その選択肢の持ち物を抜いた対照で測る。
     - 積み上げ: 組を点数の大きい順に 1 つずつ足して、組の合計の秒数を確かめる。
     """
     base = copy.deepcopy(base_request) if base_request else {}
@@ -410,7 +587,8 @@ def build_requests(result, control_skills, base_request=None):
         base.pop(key, None)
     base["hp_consumption"] = True  # 段階2のループも体力を減らして測る（SKILL.md）
     control = list(control_skills)
-    sel = result["selected"]
+    # 前提の進化スキルの元の金は、SP を払うだけで持たない扱い（効果は進化スキルとして対照に入っている）
+    sel = [s for s in result["selected"] if not s.get("premise")]
     set_names = [s["mcp_name"] for s in sel]
 
     def request(label, purpose, ctrl, target=None, exclude=None):
@@ -440,6 +618,12 @@ def build_requests(result, control_skills, base_request=None):
             ctrl = control + [m for m in set_names if m != lower["mcp_name"]]
             out.append(request("上位に替えた場合_" + n["name"],
                                "下位 %s を上位に替えた場合（下位を抜いて測る）" % n["replaces"], ctrl, [n["mcp_name"]]))
+        elif n["measure_case"] == "選択を替えた場合":
+            drop = set(s["mcp_name"] for s in sel if s["name"] in n["replaces_all"])
+            ctrl = control + [m for m in set_names if m not in drop]
+            out.append(request("選択を替えた場合_" + n["name"],
+                               "選択式の金で %s の代わりに選んだ場合（%s を抜いて測る）" % (n["replaces"], n["replaces"]),
+                               ctrl, [n["mcp_name"]]))
     for k, s in enumerate(sel):
         out.append(request("積み上げ%d_%s" % (k + 1, s["name"]), "組の合計の秒数（%d 番目を足す）" % (k + 1),
                            control + set_names[:k], [s["mcp_name"]]))
@@ -495,6 +679,9 @@ def render_markdown(result):
                % (result["total_sp"], result["remaining"], result["budget"]))
     out.append("- 点数の和 %.4f 秒。別々に測った秒数の和なので、重なりを含みません（まとめて測って確かめます）。" % result["score_sum"])
     out.append("- 継承固有 %d 個（上限 %d 個）。" % (result["inherit_count"], result["inherit_max"]))
+    if result.get("premise_sp"):
+        out.append("- 必要 SP の合計には、前提の進化スキルの元の金の SP %d を含みます（点数は 0。次の回の測り方には入れません）。"
+                   % result["premise_sp"])
     for w in result["warnings"]:
         out.append("- 注意: " + w)
     cmp_ = result.get("compare")
@@ -506,6 +693,9 @@ def render_markdown(result):
             out.append("- 減った: %s" % ("、".join(cmp_["removed"]) or "なし"))
         else:
             out.append("## 前の回（第 %s 回）から組は変わりません" % cmp_["prev_round"])
+    if result.get("choice_compare"):
+        out.append("")
+        out.append(render_choice_compare(result["choice_compare"]))
     out.append("")
     out.append("## 取らなかったスキル（次の回で「入れた場合」を測る対象）")
     if result["not_taken"]:
@@ -525,6 +715,30 @@ def render_markdown(result):
         out.append("%d 本。`--out` で結果の JSON に、`--measure-dir` で 1 本 1 ファイルに書けます。先に estimate_only: true で時間の見込みを伝えます。"
                    % len(result["measure_requests"]))
         out.append("\n".join("- %s: %s" % (m["label"], m["purpose"]) for m in result["measure_requests"]))
+    return "\n".join(out)
+
+
+def render_choice_compare(compare):
+    """選択式の金の比べ（選択肢ごとに組を選び直した点数の和）の Markdown。"""
+    out = ["## 選択式の金の比べ（どれを選ぶかの案。決めるのは本人）", "",
+           "グループごとに選択肢を1つに決め、ほかの選択肢を候補から外して、同じ取り方で組を選び直しました。"]
+    rows = []
+    for g in compare:
+        for o in g["options"]:
+            mark = "◀ 点数の和がいちばん大きい" if g["best"] and "・".join(o["names"]) == g["best"] else ""
+            rows.append([g["group"], "・".join(o["names"]), "・".join(o["taken"]) or "組に入らない",
+                         "%.4f" % o["score_sum"], o["total_sp"], o["remaining"], mark])
+    out.append("")
+    out.append(md_table(["選択", "選択肢", "組に入ったもの", "点数の和（秒）", "必要 SP の合計", "残り", ""], rows))
+    out.append("")
+    out.append("- 点数の和は別々に測った秒数の和で、重なりを含みません。差が CI95 の幅より小さい選択肢どうしは、どちらが上とも言えません。"
+               "上位の選択肢は、組をまとめて測る（積み上げ）と確かめられます。")
+    out.append("- 選ばなかった選択肢の金の点数は、組の外で測った値（組に足したときに縮む秒数）か、選択を替えた場合に測った値です。")
+    for g in compare:
+        if not g["best"]:
+            out.append("- %s: 点数の和がいちばん大きい選択肢が 1 つに決まりません。" % g["group"])
+        for w in g["warnings"]:
+            out.append("- 注意: " + w)
     return "\n".join(out)
 
 
@@ -551,6 +765,7 @@ def run(cands, budget, control_skills, base_request=None, prev=None, round_no=No
     result["control_skills"] = list(control_skills)
     if prev:
         result["compare"] = compare_prev(result, prev)
+    result["choice_compare"] = compare_choices(cands, budget, inherit_max)
     result["measure_requests"] = build_requests(result, control_skills, base_request)
     return result
 

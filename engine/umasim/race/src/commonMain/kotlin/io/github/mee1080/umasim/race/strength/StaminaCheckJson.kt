@@ -48,6 +48,30 @@ fun StaminaSpec.conditionsJson(threads: Int): JsonObject = buildJsonObject {
     putJsonArray("stamina_values") { staminaValues.forEach { add(it) } }
     putJsonObject("debuffs") { debuffs.forEach { (type, value) -> put(type.label, value) } }
     putJsonArray("debuff_percents") { debuffPercents.forEach { add(it) } }
+    // 【派生版で追加】デバフを撃つ相手の賢さと、1発ごとの当たる確率（2026-12-19。全部当たる前提なら "always"）
+    if (debuffs.isNotEmpty()) {
+        putJsonObject("debuff_wisdom") {
+            debuffs.keys.forEach { type ->
+                val wisdom = debuffWisdoms?.get(type)
+                if (wisdom != null) put(type.label, wisdom) else put(type.label, DEBUFF_ALWAYS)
+            }
+        }
+        putJsonObject("debuff_activate_rate_percent") {
+            debuffs.keys.forEach { type -> put(type.label, round6(debuffActivateRates?.get(type) ?: 100.0)) }
+        }
+    }
+    // 【派生版で追加】比べる組（compare_sets）
+    if (compareSets.isNotEmpty()) {
+        putJsonArray("compare_sets") {
+            compareSets.forEach { set ->
+                add(buildJsonObject {
+                    put("label", set.label)
+                    putJsonArray("add_skills") { set.addSkills.forEach { add(it.name) } }
+                    putJsonArray("remove_skills") { set.removeSkills.forEach { add(it.name) } }
+                })
+            }
+        }
+    }
     put("time_metric", "raceTime（助走を含むゴールタイム。元の画面の「平均タイム」と同じ）")
     // スパートの選び方（original_spurt_choice）は measure.conditionsJson が書く
 }
@@ -102,6 +126,84 @@ private fun JsonObjectBuilder.putLossSummary(distribution: StaminaDistribution) 
     }
 }
 
+/** 平均と CI95（1回ずつの値の平均と t 分布） */
+private fun DiffStat.meanJson(): JsonObject = buildJsonObject {
+    put("mean", round6(mean))
+    ci95Half?.let {
+        put("ci95_low", round6(mean - it))
+        put("ci95_high", round6(mean + it))
+    }
+}
+
+/** 【派生版で追加】名目の量（2026-12-19） */
+private fun HpNominal.toJson(): JsonObject = buildJsonObject {
+    put("heal_percent", round6(healPercent))
+    put("drain_percent", round6(drainPercent))
+    put("debuff_percent", round6(debuffPercent))
+    putJsonArray("skills") {
+        skills.forEach { s ->
+            add(buildJsonObject {
+                put("name", s.skill.name)
+                put("id", s.skill.id)
+                put("rarity", s.skill.rarity)
+                put("heal_percent", round6(s.healPercent))
+                put("drain_percent", round6(s.drainPercent))
+                // 条件で分かれた発動が2つ以上あるスキルは、どれを名目にしたかも書く
+                if (s.invokes > 1) {
+                    put("invokes", s.invokes)
+                    put("chosen_by", s.chosenBy)
+                }
+                if (s.varies) put("varies_with_state", true)
+            })
+        }
+    }
+}
+
+/** 【派生版で追加】持久力の使い方（2026-12-19） */
+private fun HpStats.toJson(): JsonObject = buildJsonObject {
+    put("max_hp", maxHp.meanJson())
+    putJsonObject("nominal_percent") {
+        put("heal", round6(nominal.healPercent))
+        put("drain", round6(nominal.drainPercent))
+        put("debuff", round6(nominal.debuffPercent))
+    }
+    put("effective_hp_nominal", round6(effectiveNominal))
+    putJsonObject("realized") {
+        put("heal_hp", healHp.meanJson())
+        put("heal_percent", healPercent.meanJson())
+        put("heal_wasted_hp", wasteHp.meanJson())
+        put("heal_wasted_percent", wastePercent.meanJson())
+        put("drain_hp", drainHp.meanJson())
+        put("drain_percent", drainPercent.meanJson())
+        put("debuff_hp", debuffHp.meanJson())
+        put("debuff_percent", debuffPercent.meanJson())
+    }
+    put("debuff_hits", debuffHits.meanJson())
+    putJsonArray("debuff_hits_distribution") {
+        debuffHitsDistribution.forEach { (k, stat) ->
+            add(buildJsonObject {
+                put("hits", k)
+                putRate("rate", stat)
+            })
+        }
+    }
+    put("effective_hp_realized", effectiveRealized.meanJson())
+    put("required_hp", required.meanJson())
+    put("required_hp_p90", round6(requiredP90))
+    put("hp_margin", margin.meanJson())
+    putJsonArray("skills") {
+        skills.forEach { s ->
+            add(buildJsonObject {
+                put("name", s.skill.name)
+                put("id", s.skill.id)
+                putRate("triggered_rate", s.triggered)
+                put("net_hp_mean", round6(s.netHp))
+                put("wasted_hp_mean", round6(s.wasteHp))
+            })
+        }
+    }
+}
+
 /** グラフのページに埋め込むデータ（分布つき。状況は「元と同じ」だけ） */
 fun StaminaOutcome.chartJson(): JsonObject = buildJsonObject {
     put("histogram_width", HISTOGRAM_WIDTH)
@@ -112,6 +214,9 @@ fun StaminaOutcome.chartJson(): JsonObject = buildJsonObject {
             add(buildJsonObject {
                 put("stamina", value.stamina)
                 put("debuff_percent", value.debuffPercent)
+                // 【派生版で追加】組と持久力の使い方（2026-12-19。図の横軸を実効HP にするため）
+                put("set", value.set?.label ?: BASE_SET_LABEL)
+                put("hp", r.hp.toJson())
                 put("n", r.n)
                 putRate("max_spurt_rate", r.maxSpurt)
                 put("mean_time_seconds", round6(r.meanTime))
@@ -148,6 +253,8 @@ private fun StaminaScenarioResult.toJson(): JsonObject = buildJsonObject {
     put("temptation_seconds_mean", round6(temptationSeconds))
     put("lead_competition_seconds_mean", round6(leadCompetitionSeconds))
     put("overlap_seconds_mean", round6(overlapSeconds))
+    // 【派生版で追加】持久力の使い方（2026-12-19）
+    put("hp", hp.toJson())
 }
 
 /** 結果の注意書き */
@@ -174,6 +281,21 @@ private fun StaminaSpec.notes(): List<String> = buildList {
     if (debuffs.keys.any { it.onTemptation }) {
         add("トリック系のデバフは、中盤で掛かり始めた回だけ効きます（元の umasim と同じ）。序盤で掛かり始めた回では効きません。")
     }
+    // 【派生版で追加】2026-12-19
+    add(
+        "実効HP の名目（effective_hp_nominal）は 最大HP ×（1 ＋ 回復 − 持久力消費 − デバフ）です。回復・持久力消費はスキルデータの効果量の合計で、" +
+                "発動しない回や満タンで捨てる分を引きません。実際の量（realized・effective_hp_realized）は、発動した分から満タンで捨てた分を引いた値です。"
+    )
+    add("回復スキルの発動は、元の umasim と同じく、スキルごとに賢さの発動率で抽選します（skill_activate_adjustment が NONE のとき。固有スキルは抽選なし）。")
+    if (debuffs.isNotEmpty()) {
+        add(
+            if (debuffActivateRates == null) "debuff_wisdom が always なので、デバフは全部当たります（元の umasim と同じ）。"
+            else "デバフは1発ずつ、撃つ相手の賢さでの発動率（debuff_activate_rate_percent）で当たるかを決めます。名目のデバフは Σ 数 × 1発の効果量 × 発動率（期待値）です。"
+        )
+    }
+    if (debuffPercents.any { it > 0.0 }) {
+        add("debuff_percents は受けた後の合計の前提です（1発ずつの判定はしません）。1発ずつ判定したいときは debuffs と debuff_wisdom を使ってください。")
+    }
 }
 
 /** 結果の全体（JSON）。[dataInfo] には skill_data.txt のハッシュなどを入れる */
@@ -191,7 +313,19 @@ fun StaminaOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
         put("loss_at_least", "その秒数以上遅れた回の割合と CI95")
         put("temptation_seconds_mean", "掛かっていた秒数の平均（掛からなかった回は 0）。1フレーム = 1/15 秒で数える")
         put("overlap_seconds_mean", "掛かりと位置取り争いが重なっていた秒数の平均。この間は体力の消費が 3.6 倍（大逃げは 7.7 倍）")
-        put("ci95", "割合の CI95 は Wilson の方法、タイム差の CI95 は1対の差の平均から t 分布で出す")
+        put("ci95", "割合の CI95 は Wilson の方法、タイム差の CI95 は1対の差の平均から t 分布で出す。hp の平均の CI95 は1回ずつの値から t 分布で出す")
+        // 【派生版で追加】持久力の使い方（2026-12-19）。HP は持久力の値
+        put("hp.max_hp", "最大HP（spMax ＝ 距離 ＋ 0.8 × 補正後のスタミナ × 脚質の係数）。緑スキルのスタミナ補正を含むので、回ごとの平均")
+        put("hp_nominal.skills", "回復・持久力消費スキルごとの名目の効果量（%）。条件で分かれた発動が2つ以上あるスキル（invokes）は、どれか1つだけが発動するので、レースでいちばん多く発動した側（chosen_by: triggered）、一度も発動しなければ最後の発動（fallback）の効果量を使う。varies_with_state は効果量が状態で変わるスキル")
+        put("hp.nominal_percent", "持たせたスキルの回復（heal）・持久力消費（drain）の効果量の合計と、相手のデバフの期待値（debuff ＝ debuff_percents ＋ Σ 数 × 1発の効果量 × 発動率）。最大HP に対する %")
+        put("hp.effective_hp_nominal", "実効HP（名目）＝ 最大HP ×（1 ＋（回復 − 持久力消費 − デバフ）÷ 100）。スタミナの値と回復の組を、同じ物差しで並べるための横軸")
+        put("hp.realized", "実際の量の平均。回復は満タンを超えて捨てた分（heal_wasted）を引いた値。発動しなかった回は 0。体力が減るレースで数える")
+        put("hp.debuff_hits", "当たったデバフ（debuffs の種類ごと）の数の平均。debuff_hits_distribution は 0発・1発…の回の割合")
+        put("hp.effective_hp_realized", "実効HP（実際）＝ 最大HP ＋ 入った回復 − 持久力消費 − 当たったデバフ。1回ずつ出した平均")
+        put("hp.required_hp", "要るHP の目安。体力が減らないレース（enough_hp）で、走り・位置取り調整・リード確保に使った持久力の合計の平均（デバフと自分の持久力消費スキルは入れない）。p90 は10回に9回はこれ以下")
+        put("hp.hp_margin", "余り ＝ 実効HP（実際）− 要るHP。同じ種の1対ごとの差の平均。負なら、体力が減らないレースの走り方をするには足りない")
+        put("hp.skills", "回復・持久力消費スキルごとの、効果が入った回の割合と、入った量・捨てた量の平均（HP）")
+        put("set", "比べる組（compare_sets）の名前。先頭の「$BASE_SET_LABEL」は control_skills のまま")
     }
     put("conditions", spec.conditionsJson(threads))
     putJsonObject("data") {
@@ -208,6 +342,9 @@ fun StaminaOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
             add(buildJsonObject {
                 put("stamina", value.stamina)
                 put("debuff_percent", value.debuffPercent)
+                // 【派生版で追加】組と、持たせたスキルの名目の量（2026-12-19）
+                put("set", value.set?.label ?: BASE_SET_LABEL)
+                value.nominal?.let { put("hp_nominal", it.toJson()) }
                 putJsonArray("scenarios") { value.scenarios.forEach { add(it.toJson()) } }
             })
         }
@@ -224,6 +361,21 @@ fun StaminaOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
     putJsonArray("notes") { spec.notes().forEach { add(it) } }
 }
 
+/** 【派生版で追加】CSV の持久力の使い方の列（組の名前にコンマや引用符があれば引用符で囲む） */
+private fun hpCells(label: String, hp: HpStats): List<String> {
+    val quoted = if (label.any { it == ',' || it == '"' || it == '\n' }) "\"" + label.replace("\"", "\"\"") + "\"" else label
+    fun withCi(stat: DiffStat) = listOf(
+        round6(stat.mean).toString(),
+        stat.ci95Half?.let { round6(stat.mean - it).toString() } ?: "",
+        stat.ci95Half?.let { round6(stat.mean + it).toString() } ?: "",
+    )
+    return listOf(quoted) +
+            listOf(hp.maxHp.mean, hp.nominal.healPercent, hp.nominal.drainPercent, hp.nominal.debuffPercent, hp.effectiveNominal).map { round6(it).toString() } +
+            listOf(hp.healHp, hp.healPercent, hp.wasteHp, hp.wastePercent, hp.drainHp, hp.drainPercent, hp.debuffHp, hp.debuffPercent, hp.debuffHits)
+                .map { round6(it.mean).toString() } +
+            withCi(hp.effectiveRealized) + withCi(hp.required) + listOf(round6(hp.requiredP90).toString()) + withCi(hp.margin)
+}
+
 /** 結果の表（CSV、UTF-8・ヘッダーつき） */
 fun StaminaOutcome.toCsv(): String = buildString {
     val rate = { key: String -> "$key,${key}_ci95_low,${key}_ci95_high" }
@@ -231,7 +383,13 @@ fun StaminaOutcome.toCsv(): String = buildString {
     appendLine(
         "stamina,debuff_percent,id,label,n,${rate("max_spurt_rate")},${rate("finish_rate")},${rate("stamina_keep_rate")},stamina_keep_distance_mean_m," +
                 "mean_time_seconds,enough_hp_mean_time_seconds,${diff("time_loss_all")},${diff("time_loss_without_max_spurt")}," +
-                "temptation_rate,temptation_seconds_mean,lead_competition_seconds_mean,overlap_seconds_mean"
+                "temptation_rate,temptation_seconds_mean,lead_competition_seconds_mean,overlap_seconds_mean," +
+                // 【派生版で追加】持久力の使い方（2026-12-19。前からの列の後ろに足す）
+                "set,max_hp_mean,heal_nominal_percent,drain_nominal_percent,debuff_nominal_percent,effective_hp_nominal," +
+                "heal_realized_hp_mean,heal_realized_percent_mean,heal_wasted_hp_mean,heal_wasted_percent_mean," +
+                "drain_realized_hp_mean,drain_realized_percent_mean,debuff_realized_hp_mean,debuff_realized_percent_mean,debuff_hits_mean," +
+                "effective_hp_realized_mean,effective_hp_realized_ci95_low,effective_hp_realized_ci95_high," +
+                "required_hp_mean,required_hp_ci95_low,required_hp_ci95_high,required_hp_p90,hp_margin_mean,hp_margin_ci95_low,hp_margin_ci95_high"
     )
     fun cells(stat: RateStat) = listOf(stat.rate, stat.ci95.first, stat.ci95.second).map { round6(it).toString() }
     // 0 回のときは空欄
@@ -247,7 +405,8 @@ fun StaminaOutcome.toCsv(): String = buildString {
                     cells(r.maxSpurt) + cells(r.finish) + cells(r.staminaKeep) +
                     listOf(r.staminaKeepDistance, r.meanTime, r.enoughHpMeanTime).map { round6(it).toString() } +
                     cells(r.timeLossAll) + cells(r.timeLossWithoutMaxSpurt) +
-                    listOf(r.tempted.rate, r.temptationSeconds, r.leadCompetitionSeconds, r.overlapSeconds).map { round6(it).toString() }
+                    listOf(r.tempted.rate, r.temptationSeconds, r.leadCompetitionSeconds, r.overlapSeconds).map { round6(it).toString() } +
+                    hpCells(value.set?.label ?: BASE_SET_LABEL, r.hp)
             appendLine(row.joinToString(","))
         }
     }

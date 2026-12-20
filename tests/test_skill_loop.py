@@ -72,6 +72,22 @@ class SelectTest(unittest.TestCase):
         r = skill_loop.select(build(rows), 100)
         self.assertEqual(sorted(names(r)), sorted(skill_loop.FORCED_NAMES))
 
+    def test_never_used_names_count_as_zero(self):
+        # おひとり様など使わない決まりのスキルは、測った点数が高くても 0 として扱い、取らない
+        cands = build([cand("おひとり様◎", 10, 0.9), cand("おひとり様○", 10, 0.8), cand("ふつう", 10, 0.1)])
+        r = skill_loop.select(cands, 1000)
+        self.assertEqual(names(r), ["ふつう"])
+        reasons = dict((n["name"], n["reason"]) for n in r["not_taken"])
+        self.assertIn("使わない決まり", reasons["おひとり様◎"])
+        self.assertIn("使わない決まり", reasons["おひとり様○"])
+        score = dict((n["name"], n["score"]) for n in r["not_taken"])
+        self.assertEqual(score["おひとり様◎"], 0.0)
+
+    def test_never_used_name_kept_when_user_marks_must(self):
+        cands = build([cand("おひとり様◎", 10, 0.9, **{"入れる": "1"})])
+        r = skill_loop.select(cands, 100)
+        self.assertEqual(names(r), ["おひとり様◎"])
+
     def test_user_must_flag(self):
         cands = build([cand("A", 100, 0.2), cand("B", 100, 0.1, **{"入れる": "1"})])
         r = skill_loop.select(cands, 150)
@@ -181,6 +197,20 @@ class InheritTest(unittest.TestCase):
         self.assertEqual(skill_loop.mcp_name(c), "セイリオス|inherit")
         c2 = build([cand("X", 10, 0.1, MCP名="X|rare")])[0]
         self.assertEqual(skill_loop.mcp_name(c2), "X|rare")
+
+    def test_inherit_evo_one_of_two_and_parent_limit(self):
+        # 継承進化固有: 親に置いたときだけ取れる（2026-12-19 本人）。同じ名前の継承固有とどちらか1つ・親2人の分の2個まで
+        rows = [cand("A（継承進化）", 200, 0.9), cand("A（継承）", 200, 0.5),
+                cand("B（継承進化）", 200, 0.8), cand("C（継承進化）", 200, 0.7), cand("C（継承）", 200, 0.3)]
+        cands = build(rows)
+        self.assertTrue(cands[0]["inherit"] and cands[0]["inherit_evo"])
+        self.assertEqual(skill_loop.mcp_name(cands[0]), "A|special")
+        r = skill_loop.select(cands, 10000)
+        self.assertEqual(sorted(names(r)), sorted(["A（継承進化）", "B（継承進化）", "C（継承）"]))
+        reasons = dict((n["name"], n["reason"]) for n in r["not_taken"])
+        self.assertIn("同じ名前の A（継承進化）", reasons["A（継承）"])
+        self.assertIn("親2人の分の 2 個まで", reasons["C（継承進化）"])
+        self.assertEqual(r["inherit_count"], 3)
 
 
 class RequestsTest(unittest.TestCase):
@@ -313,6 +343,88 @@ class CompareAndCliTest(unittest.TestCase):
                 json.dump({"budget": 50, "candidates": [{"スキル名": "A", "必要SP": 10, "点数": 0.1}]}, f, ensure_ascii=False)
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(skill_loop.main([path]), 0)  # JSON の budget を使う
+
+
+class ChoiceTest(unittest.TestCase):
+    """選択式の金（サポカのイベントで金を候補から1つ選ぶもの）は、1 つのグループから 1 つの選択肢だけ（2026-12-19）。"""
+
+    def test_only_one_option_per_group(self):
+        cands = build([cand("金A", 200, 0.30, レア=1, 選択="G1"), cand("金B", 150, 0.20, レア=1, 選択="G1"),
+                       cand("白", 100, 0.10)])
+        r = skill_loop.select(cands, 1000)
+        self.assertEqual(names(r), ["金A", "白"])
+        reasons = dict((n["name"], n["reason"]) for n in r["not_taken"])
+        self.assertIn("選択式の金", reasons["金B"])
+        self.assertEqual(r["choice_held"], [{"group": "G1", "held": ["金A"]}])
+
+    def test_tied_rows_follow_option(self):
+        # 「グループ:選択肢」でそろえた白は、同じ選択肢の金と一緒に持てるが、別の選択肢の金とは持てない
+        cands = build([cand("金A", 200, 0.30, レア=1, 選択="G1:A"), cand("白A", 100, 0.05, 選択="G1:A"),
+                       cand("金B", 150, 0.20, レア=1, 選択="G1:B")])
+        r = skill_loop.select(cands, 1000)
+        self.assertEqual(names(r), ["金A", "白A"])
+
+    def test_compare_choices_reselects_per_option(self):
+        # 金A は点数が高いが SP が重く、金B を選ぶとほかのスキルも入って和が大きくなる
+        cands = build([cand("金A", 300, 0.30, レア=1, 選択="G1"), cand("金B", 100, 0.20, レア=1, 選択="G1"),
+                       cand("白X", 200, 0.15)])
+        greedy = skill_loop.select(cands, 300)
+        self.assertEqual(names(greedy), ["金A"])
+        cmp_ = skill_loop.compare_choices(cands, 300)
+        self.assertEqual(len(cmp_), 1)
+        rows = dict(("・".join(o["names"]), o) for o in cmp_[0]["options"])
+        self.assertAlmostEqual(rows["金A"]["score_sum"], 0.30)
+        self.assertAlmostEqual(rows["金B"]["score_sum"], 0.35)
+        self.assertEqual(rows["金B"]["taken"], ["金B"])
+        self.assertEqual(cmp_[0]["best"], "金B")
+        text = skill_loop.render_choice_compare(cmp_)
+        self.assertIn("決めるのは本人", text)
+
+    def test_single_option_warns(self):
+        cmp_ = skill_loop.compare_choices(build([cand("金A", 100, 0.3, レア=1, 選択="G1")]), 500)
+        self.assertTrue(cmp_[0]["warnings"])
+
+    def test_forced_conflict_warns(self):
+        cands = build([cand("金A", 100, 0.3, レア=1, 選択="G1", 入れる=1), cand("金B", 100, 0.2, レア=1, 選択="G1", 入れる=1)])
+        r = skill_loop.select(cands, 500)
+        self.assertEqual(names(r), ["金A"])
+        self.assertTrue(any("両方は取れません" in w for w in r["warnings"]))
+
+    def test_swap_request_removes_held_option(self):
+        cands = build([cand("金A", 200, 0.30, レア=1, 選択="G1"), cand("金B", 150, 0.20, レア=1, 選択="G1"),
+                       cand("白", 100, 0.10)])
+        r = skill_loop.run(cands, 1000, ["緑"])
+        nb = next(n for n in r["not_taken"] if n["name"] == "金B")
+        self.assertEqual(nb["measure_case"], "選択を替えた場合")
+        req = next(m for m in r["measure_requests"] if m["label"] == "選択を替えた場合_金B")
+        self.assertEqual(req["request"]["control_skills"], ["緑", "白"])
+        self.assertEqual(req["request"]["target_skills"], ["金B"])
+        # 取らなかった金をまとめて測る入力には、選択を替える金を入れない（組の金と両方は持てないため）
+        golds = [m for m in r["measure_requests"] if m["label"] == "組の外_金"]
+        self.assertEqual(golds, [])
+        self.assertTrue(r["choice_compare"])
+
+    def test_bad_choice_raises(self):
+        with self.assertRaises(skill_loop.LoopError):
+            build([cand("金A", 100, 0.3, 選択="G1:")])
+
+
+class PremiseTest(unittest.TestCase):
+    """前提の進化スキルの元の金: SP だけ先に払い、点数は 0、測り方の入力には入れない（2026-12-19 ユーザー確認）。"""
+
+    def test_premise_pays_sp_only(self):
+        cands = build([cand("元の金", 180, 0.5, 前提で取る=1, レア=1), cand("大", 300, 0.30), cand("小", 100, 0.10)])
+        r = skill_loop.run(cands, 400, ["緑", "進化スキル"])
+        self.assertEqual(sorted(names(r)), ["元の金", "小"])
+        self.assertEqual(r["premise_sp"], 180)
+        self.assertAlmostEqual(r["score_sum"], 0.10)
+        premise = next(s for s in r["selected"] if s["name"] == "元の金")
+        self.assertTrue(premise["must"])
+        self.assertIn("元の金", premise["must_reason"])
+        for m in r["measure_requests"]:
+            self.assertNotIn("元の金", m["request"]["control_skills"])
+            self.assertNotIn("元の金", m["request"].get("target_skills", []))
+        self.assertIn("前提の進化スキルの元の金の SP 180", skill_loop.render_markdown(r))
 
 
 if __name__ == "__main__":

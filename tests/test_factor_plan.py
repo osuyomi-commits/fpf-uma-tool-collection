@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """scripts/factor_plan.py のテスト。
 
-因子一覧シートの CSV・在庫・要件・サポカは、このテストのために手で作った見本（名前は架空）。ネットには出ない。
+因子一覧シートの CSV・自分の因子・要件・サポカは、このテストのために手で作った見本（名前は架空）。ネットには出ない。
 実行: リポジトリの直下で  python -m unittest
 """
 
@@ -182,7 +182,7 @@ class SheetTest(unittest.TestCase):
 
 
 class InventoryAndRequirementTest(unittest.TestCase):
-    """在庫と要件の読み方。"""
+    """自分の因子と要件の読み方。"""
 
     def test_inventory_groups_positions(self):
         inds = factor_plan.parse_inventory_text(INVENTORY, "my.csv")
@@ -255,6 +255,8 @@ class RunTest(unittest.TestCase):
             "parent_a": "my.csv:me-1",
             "owned_cards": {"30001": 0},
             "today": "2026-12-15",
+            # 式の確かめは相性アビリティなし（既定は全枠あり。既定の動きは AbilityDefaultTest）
+            "ability": False,
         }
 
     def tearDown(self):
@@ -299,7 +301,7 @@ class RunTest(unittest.TestCase):
         groups = {r["candidate"]["label"]: r["group"] for r in sres["rentals"]}
         self.assertEqual(groups["A｜ゆう｜速3芝2"], "貸せる")
         self.assertEqual(groups["B｜みな｜賢3芝3"], "貸せるか未確認")
-        self.assertEqual(groups["my.csv:me-2".split(":")[1]], "自分の在庫")
+        self.assertEqual(groups["my.csv:me-2".split(":")[1]], "自分の因子")
         self.assertNotIn("C｜ゆう｜速1", groups)  # レンタル FALSE は出さない
         self.assertNotIn("me-1", groups)  # 1人目の親そのものは出さない
         by_label = {r["candidate"]["label"]: r for r in sres["rentals"]}
@@ -343,7 +345,9 @@ class RunTest(unittest.TestCase):
         self.assertIn("1.50", text)  # ヒント Lv の期待値
         self.assertLess(text.index("### 今の組の継承率"), text.index("### おすすめのサポカ"))
         self.assertLess(text.index("### おすすめのサポカ"), text.index("### レンタルのおすすめ"))
-        self.assertIn("を2人目の親にしたときの継承率", text)
+        self.assertIn("の組の継承率", text)
+        # 個体は「○行目」でなく「自分のキャラ名（○○因子）」の形で出る（古い言い方の「在庫」も出ない）
+        self.assertNotIn("在庫", text)
         self.assertIn("値が無く 0 にした枠", text)
 
     def test_unknown_parent_key_stops(self):
@@ -414,7 +418,7 @@ class ConfirmedGreenTest(unittest.TestCase):
         self.assertNotIn("確定", factor_plan._givers_text(ancestor["givers"]))
 
     def test_inherit_requirement_matches_green_inventory_key(self):
-        # 因子化要件の「（継承）」付き（全角括弧・半角括弧）と、在庫の緑因子の名前が同じキーになる
+        # 因子化要件の「（継承）」付き（全角括弧・半角括弧）と、自分の因子の緑因子の名前が同じキーになる
         green = factor_plan.skill_key("テスト固有")
         for req in ("テスト固有（継承）", "テスト固有(継承)", "テスト固有 （継承）", "テスト固有"):
             self.assertEqual(factor_plan.skill_key(req), green, req)
@@ -432,6 +436,7 @@ class ConfirmedGreenTest(unittest.TestCase):
                 "requirements": [{"skill": "テスト固有（継承）", "score": 0.5}, {"skill": "テスト末脚", "score": 0.3}],
                 "inventory": ["inventory/my.csv"], "parent_a": "my.csv:me-1", "suggest_cards": False,
                 "hint_level_distribution": {"counts": {"1": 1, "2": 1}}, "today": "2026-12-16",
+                "ability": False,
             }
             # me-1 の親2 の位置の緑（テスト固有★3）は me-1 の親（＝祖枠）なので抽選のまま
             result = factor_plan.run(config, root, cards=[])
@@ -456,8 +461,102 @@ class ConfirmedGreenTest(unittest.TestCase):
                 self.assertIn("開始時に確定", f.read())
 
 
-if __name__ == "__main__":
-    unittest.main()
+class InheritEvoTest(unittest.TestCase):
+    """継承進化固有: 持ち主の衣装を親（育成ウマ娘の直下の2人）に置けば取れ、祖なら継承固有（2026-12-19 本人）。"""
+
+    def slots(self, **placed):
+        slots = {s: [] for s in factor_plan.SLOTS}
+        for slot, factor in placed.items():
+            slots[slot] = [factor]
+        return slots
+
+    def test_skill_key_separates_evo_row(self):
+        self.assertEqual(factor_plan.skill_key("テスト固有（継承進化）"), "テスト固有" + factor_plan.INHERIT_EVO_KEY)
+        self.assertEqual(factor_plan.skill_key("テスト固有(継承進化)"), "テスト固有" + factor_plan.INHERIT_EVO_KEY)
+        self.assertEqual(factor_plan.skill_key("テスト固有（継承）"), "テスト固有")
+
+    def test_parent_gives_evo_not_inherit(self):
+        slots = self.slots(親2=factor_plan.make_factor("テスト固有", "緑", 2))
+        reqs = [{"key": factor_plan.skill_key("テスト固有（継承）"), "evo_on_parent": True},
+                {"key": factor_plan.skill_key("テスト固有（継承進化）")}]
+        table = factor_plan.inheritance_table(slots, reqs, {}, set())
+        evo = table[reqs[1]["key"]]
+        inh = table[reqs[0]["key"]]
+        self.assertEqual(evo["p_any"], 1.0)
+        self.assertTrue(evo["givers"][0]["evo"])
+        # 親からは継承固有は来ない（どちらか1つ）
+        self.assertEqual(inh["p_any"], 0.0)
+        self.assertIn("継承進化固有の方になる", factor_plan._givers_text(inh["givers"]))
+        self.assertIn("継承進化固有", factor_plan._givers_text(evo["givers"]))
+
+    def test_ancestor_gives_inherit_by_lottery(self):
+        slots = self.slots(祖3=factor_plan.make_factor("テスト固有", "緑", 3))
+        reqs = [{"key": factor_plan.skill_key("テスト固有（継承）"), "evo_on_parent": True},
+                {"key": factor_plan.skill_key("テスト固有（継承進化）")}]
+        table = factor_plan.inheritance_table(slots, reqs, {}, set())
+        self.assertAlmostEqual(table[reqs[0]["key"]]["p_miss"], (1 - 0.15) ** 2)
+        self.assertEqual(table[reqs[1]["key"]]["p_any"], 0.0)
+        self.assertEqual(table[reqs[1]["key"]]["givers"], [])
+
+    def test_without_evo_parent_green_stays_inherit(self):
+        # 継承進化固有が無いスキルは、親の緑のまま継承固有（確定）
+        slots = self.slots(親1=factor_plan.make_factor("テスト固有", "緑", 1))
+        table = factor_plan.inheritance_table(slots, [{"key": factor_plan.skill_key("テスト固有（継承）")}], {}, set())
+        self.assertEqual(table["テスト固有"]["p_any"], 1.0)
+
+    def test_run_marks_evo_from_config(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(INVENTORY)
+            config = {"requirements": [{"skill": "テスト固有（継承）", "score": 0.5},
+                                       {"skill": "テスト固有（継承進化）", "score": 0.9}],
+                      "inventory": ["inventory/my.csv"], "parent_a": "my.csv:me-1", "suggest_cards": False,
+                      "inherit_evo_names": ["テスト固有"], "today": "2026-12-19"}
+            result = factor_plan.run(config, root, cards=[])
+            req = [r for r in result["requirements"] if r["key"] == "テスト固有"][0]
+            self.assertTrue(req["evo_on_parent"])
+            # me-1 の位置「親2」の緑は、組では祖4（祖）なので継承固有の抽選のまま・継承進化固有は来ない
+            t = result["scenarios"][0]["table"]
+            self.assertLess(t["テスト固有"]["p_miss"], 1.0)
+            self.assertEqual(t["テスト固有" + factor_plan.INHERIT_EVO_KEY]["p_any"], 0.0)
+
+    def test_run_without_data_notes(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = {"requirements": [{"skill": "テスト末脚", "score": 0.3}], "suggest_cards": False, "today": "2026-12-19"}
+            result = factor_plan.run(config, root, cards=[])
+            self.assertIn("継承進化固有がある緑因子を見分けていない", result["evo_note"])
+
+
+class AptitudeInPlanTest(unittest.TestCase):
+    """factor_plan の入力の aptitude で、組のまま適性（S になる確率）を出す。"""
+
+    def test_run_with_aptitude(self):
+        inv = "\n".join([
+            "個体ID,キャラ,位置,位置のキャラ,種類,因子,星,出典,リンク,フレンドID,持ち主,確認日,登録者,メモ",
+            "a,テストウマA,本人,,赤,長距離,3,自分,,,,2026-12-19,,",
+            "a,テストウマA,親1,テストウマX,赤,長距離,3,自分,,,,2026-12-19,,",
+            "a,テストウマA,親2,テストウマY,遺伝子,長距離,2,自分,,,,2026-12-19,,",
+        ]) + "\n"
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(inv)
+            config = {"requirements": [{"skill": "テスト末脚", "score": 0.3}], "inventory": ["inventory/my.csv"],
+                      "parent_a": "my.csv:a", "suggest_cards": False, "today": "2026-12-19", "inherit_evo_names": [],
+                      "ability": False, "aptitude": {"initial": {"長距離": "B", "芝": "A"}, "values": {"長距離": 0.4}}}
+            result = factor_plan.run(config, root, cards=[])
+            ap = result["scenarios"][0]["aptitude"]
+            r = ap["outcome"]["categories"]["長距離"]
+            # 赤★6 → B から 2 段で A（確定）。親1 赤★3（5%）・祖1 赤★3（5%）・祖2 遺伝子★2（3%）が各回に発動しうる
+            self.assertEqual(r["after_stars"], "A")
+            miss = (1 - 0.05) * (1 - 0.05) * (1 - 0.03)
+            self.assertAlmostEqual(r["p_s"], 1 - miss ** 2)
+            self.assertAlmostEqual(ap["values"][0]["expected"], 0.4 * r["p_s"])
+            text = factor_plan.render_markdown(result, config)
+            self.assertIn("今の組の適性", text)
+            self.assertIn("S になる確率", text)
+
 
 
 class ExamAllSkillsTest(unittest.TestCase):
@@ -473,7 +572,7 @@ class ExamAllSkillsTest(unittest.TestCase):
                         "テスト末脚,120,見る用さんのシート（技能試験）,\n"
                         "テスト直線,95,見る用さんのシート（技能試験）,○\n")
             config = {"requirements": "exam.csv", "inventory": ["inventory/my.csv"],
-                      "suggest_cards": False, "today": "2026-12-17"}
+                      "suggest_cards": False, "today": "2026-12-17", "ability": False}
             result = factor_plan.run(config, root, cards=[])
             # 育成で取れる「テスト直線」は点数にせず、外した理由つきで残す
             self.assertEqual([r["skill"] for r in result["requirements"]], ["テスト末脚"])
@@ -723,3 +822,163 @@ class CardExtraSkillsTest(unittest.TestCase):
     def test_unknown_card(self):
         with self.assertRaises(factor_plan.PlanError):
             factor_plan.add_card_extra_skills(FARM_CARDS, {"無いカード": ["テスト金"]})
+
+
+class AbilityDefaultTest(unittest.TestCase):
+    """相性アビリティは既定で全枠あり（+10）。外すのは入力の ability だけ（2026-12-19 ユーザー）。"""
+
+    def test_default_is_all_slots(self):
+        sc = factor_plan.scenarios_of({})[0]
+        self.assertEqual(sc["ability"], set(factor_plan.SLOTS))
+        sc = factor_plan.scenarios_of({"scenarios": [{"name": "x", "affinity": {}}]})[0]
+        self.assertEqual(sc["ability"], set(factor_plan.SLOTS))
+
+    def test_switch_off(self):
+        self.assertEqual(factor_plan.scenarios_of({"ability": False})[0]["ability"], set())
+        self.assertEqual(factor_plan.scenarios_of({"ability": "なし"})[0]["ability"], set())
+        # 前提ごとの指定が、入力全体の指定より優先される
+        config = {"ability": False, "scenarios": [{"name": "a", "ability": True}, {"name": "b"}]}
+        out = factor_plan.scenarios_of(config)
+        self.assertEqual(out[0]["ability"], set(factor_plan.SLOTS))
+        self.assertEqual(out[1]["ability"], set())
+
+    def test_slot_list_and_unknown(self):
+        self.assertEqual(factor_plan.scenarios_of({"scenarios": [{"affinity": {}, "ability": ["親1"]}]})[0]["ability"], {"親1"})
+        with self.assertRaises(factor_plan.PlanError):
+            factor_plan.scenarios_of({"ability": ["親3"]})
+
+    def test_probability_uses_plus_ten_by_default(self):
+        slots = {s: [] for s in factor_plan.SLOTS}
+        slots["親1"] = [factor_plan.make_factor("テスト末脚", "白", 3)]
+        key = factor_plan.skill_key("テスト末脚")
+        on = factor_plan.scenarios_of({})[0]
+        off = factor_plan.scenarios_of({"ability": False})[0]
+        p_on = factor_plan.inheritance_table(slots, [{"key": key}], on["affinity"], on["ability"])[key]["givers"][0]["p"]
+        p_off = factor_plan.inheritance_table(slots, [{"key": key}], off["affinity"], off["ability"])[key]["givers"][0]["p"]
+        self.assertAlmostEqual(p_on, 0.09 * 1.1)
+        self.assertAlmostEqual(p_off, 0.09)
+
+    def test_markdown_says_ability(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "inventory"))
+            with io.open(os.path.join(root, "inventory", "my.csv"), "w", encoding="utf-8") as f:
+                f.write(INVENTORY)
+            config = {"requirements": [{"skill": "テスト末脚", "score": 0.3}], "inventory": ["inventory/my.csv"],
+                      "parent_a": "my.csv:me-1", "suggest_cards": False, "today": "2026-12-19"}
+            text = factor_plan.render_markdown(factor_plan.run(config, root, cards=[]), config)
+            self.assertIn("相性アビリティ: 全枠あり（+10。既定）", text)
+            config["ability"] = False
+            text = factor_plan.render_markdown(factor_plan.run(config, root, cards=[]), config)
+            self.assertIn("相性アビリティ: なし（本人の指定。+0）", text)
+
+
+# 呼び方の見本: 自分の因子（赤あり／なし／同じ呼び方が複数）と、Discord で共有された因子
+NAMING_INVENTORY = "\n".join([
+    "個体ID,キャラ,位置,位置のキャラ,種類,因子,星,出典,リンク,フレンドID,持ち主,確認日,登録者,メモ",
+    "n-1,[テスト衣装]テストウマP,本人,,青,スピード,3,自分,,,,2026-12-01,,",
+    "n-1,[テスト衣装]テストウマP,本人,,赤,長距離,2,自分,,,,2026-12-01,,",
+    "n-1,[テスト衣装]テストウマP,本人,,白,テスト末脚,3,自分,,,,2026-12-01,,",
+    "n-2,テストウマQ,本人,,青,スピード,2,自分,,,,2026-12-01,,",
+    "n-2,テストウマQ,本人,,赤,長距離,2,自分,,,,2026-12-01,,",
+    "n-3,テストウマR,本人,,青,スピード,2,自分,,,,2026-12-01,,",
+    "n-3,テストウマR,本人,,赤,長距離,2,自分,,,,2026-12-01,,",
+    "n-4,テストウマS,本人,,白,テスト末脚,3,自分,,,,2026-12-01,,",
+    "n-5,テストウマQ,本人,,青,スピード,2,自分,,,,2026-12-01,,",
+    "n-5,テストウマQ,本人,,赤,長距離,3,自分,,,,2026-12-01,,",
+    "n-6,テストウマQ,本人,,青,スピード,2,自分,,,,2026-12-01,,",
+    "n-6,テストウマQ,本人,,赤,長距離,2,自分,,,,2026-12-01,,",
+]) + "\n"
+
+NAMING_SHARED = "\n".join([
+    "個体ID,キャラ,位置,位置のキャラ,種類,因子,星,出典,リンク,フレンドID,持ち主,確認日,登録者,メモ",
+    "s-1,テストウマT,本人,,赤,直線,3,メンバー,,,,2026-12-02,利用者03,",
+    "s-1,テストウマT,本人,,青,パワー,2,メンバー,,,,2026-12-02,利用者03,",
+]) + "\n"
+
+
+class DisplayNameTest(unittest.TestCase):
+    """個体の呼び方: 「自分のキャラA（長距離因子）」「利用者03さんのキャラC（直線因子）」（2026-12-19 ユーザー）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        os.makedirs(os.path.join(self.root, "inventory", "server"))
+        for name, text in (("my.csv", NAMING_INVENTORY), (os.path.join("server", "share.csv"), NAMING_SHARED)):
+            with io.open(os.path.join(self.root, "inventory", name), "w", encoding="utf-8") as f:
+                f.write(text)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def names(self, **kw):
+        inds = factor_plan.load_individuals(self.root, ["inventory/my.csv", "inventory/server/share.csv"], [], **kw)
+        return {i["key"]: i["display"] for i in inds}
+
+    def test_names(self):
+        names = self.names()
+        # キャラ名（衣装を外す）＋赤因子（★がいちばん多いもの）
+        self.assertEqual(names["my.csv:n-1"], "自分のテストウマP（長距離因子）")
+        self.assertEqual(names["my.csv:n-2"].startswith("自分のテストウマQ（長距離因子"), True)
+        # 赤因子が無い個体はキャラ名だけ
+        self.assertEqual(names["my.csv:n-4"], "自分のテストウマS")
+        # 共有の因子（inventory/server/）は登録者さん
+        self.assertEqual(names["share.csv:s-1"], "利用者03さんのテストウマT（直線因子）")
+
+    def test_collisions(self):
+        names = self.names()
+        # 同じキャラ・同じ赤因子の3体: まず赤の★を添える（★3 は1体だけなのでそれで決まる）。★2 は2体なので ①②
+        self.assertEqual(names["my.csv:n-5"], "自分のテストウマQ（長距離因子★3）")
+        self.assertEqual(names["my.csv:n-2"], "自分のテストウマQ（長距離因子★2）①")
+        self.assertEqual(names["my.csv:n-6"], "自分のテストウマQ（長距離因子★2）②")
+        # 衝突していない個体に★は付かない
+        self.assertNotIn("★", names["my.csv:n-1"])
+
+    def test_red_factor_pick(self):
+        # 赤が複数: ★がいちばん多いもの、同じ★なら読んだ順
+        ind = {"label": "x", "chara": "[衣装]テストウマ", "origin": factor_plan.ORIGIN_MINE, "registrant": "",
+               "own": [factor_plan.make_factor("スピード", "青", 3), factor_plan.make_factor("芝", "赤", 2),
+                       factor_plan.make_factor("ダート", "赤", 3), factor_plan.make_factor("短距離", "赤", 3)]}
+        factor_plan.assign_display_names([ind])
+        self.assertEqual(ind["display"], "自分のテストウマ（ダート因子）")
+
+    def test_my_names_and_collision_numbers(self):
+        names = self.names(my_names=["利用者03"])
+        self.assertEqual(names["share.csv:s-1"], "自分のテストウマT（直線因子）")
+        a = {"label": "x", "chara": "同じ", "origin": factor_plan.ORIGIN_MINE, "own": [factor_plan.make_factor("芝", "赤", 3)],
+             "registrant": ""}
+        inds = [dict(a), dict(a)]
+        factor_plan.assign_display_names(inds)
+        self.assertEqual([i["display"] for i in inds], ["自分の同じ（芝因子★3）①", "自分の同じ（芝因子★3）②"])
+
+    def test_sheet_owner(self):
+        inds = {i["label"]: i for i in factor_plan.parse_sheet_text(sheet_csv(), "tab")}
+        factor_plan.assign_display_names(list(inds.values()))
+        # キャラ名＋赤因子。赤因子が無い C はキャラ名だけ
+        self.assertEqual(inds["A｜ゆう｜速3芝2"]["display"], "ゆうさんのテストウマA（芝因子）")
+        self.assertEqual(inds["C｜ゆう｜速1"]["display"], "ゆうさんのテストウマC")
+        self.assertEqual(inds["B｜みな｜賢3芝3"]["display"], "みなさんのテストウマB（芝因子）")
+
+    def test_pair_text_in_outputs(self):
+        config = {"requirements": [{"skill": "テスト末脚", "score": 0.3}],
+                  "inventory": ["inventory/my.csv", "inventory/server/share.csv"], "parent_a": "my.csv:n-1",
+                  "suggest_cards": False, "today": "2026-12-19"}
+        result = factor_plan.run(config, self.root, cards=[])
+        pairs = [r["pair"] for r in result["scenarios"][0]["rentals"]]
+        self.assertIn("自分のテストウマP（長距離因子） ＋ 利用者03さんのテストウマT（直線因子）", pairs)
+        self.assertEqual(result["parent_a_display"], "自分のテストウマP（長距離因子）")
+        text = factor_plan.render_markdown(result, config)
+        self.assertIn("自分のテストウマP（長距離因子） ＋ 利用者03さんのテストウマT（直線因子）", text)
+        self.assertIn("### 2人目の親のおすすめ: 自分の因子", text)
+        self.assertIn("### 2人目の親のおすすめ: 共有の因子", text)
+        self.assertNotIn("在庫", text)
+        base = os.path.join(self.root, "out")
+        factor_plan.write_outputs(result, base)
+        with io.open(base + ".レンタル.csv", encoding="utf-8") as f:
+            self.assertIn("利用者03さんのテストウマT（直線因子）", f.read())
+        listing = factor_plan.render_individuals(factor_plan.load_individuals(self.root, ["inventory/my.csv"], []))
+        self.assertIn("呼び方", listing)
+        self.assertIn("自分のテストウマP（長距離因子）", listing)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,12 +21,14 @@ package io.github.mee1080.umasim.race.strength
 
 import io.github.mee1080.umasim.race.calc2.OperatingSkill
 import io.github.mee1080.umasim.race.calc2.RaceCalculator
+import io.github.mee1080.umasim.race.calc2.RaceRandom
 import io.github.mee1080.umasim.race.calc2.RaceSetting
 import io.github.mee1080.umasim.race.calc2.RaceSimulationResult
 import io.github.mee1080.umasim.race.calc2.RaceState
 import io.github.mee1080.umasim.race.calc2.hasRandomPosition
 import io.github.mee1080.umasim.race.data.PositionKeepMode
 import io.github.mee1080.umasim.race.data.PositionKeepState
+import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
 import io.github.mee1080.umasim.race.data.secondPerFrame
 import io.github.mee1080.umasim.race.data2.SkillData
 import kotlinx.coroutines.Dispatchers
@@ -45,8 +47,11 @@ import kotlin.time.TimeSource
 /*
  * 回し方は measure_skill_strength（SkillStrengthMeasurer.kt）と同じ:
  *   - 対照（control_skills だけ）と、対照＋調べるスキル1つを、同じ種・同じ分位で1対で走らせる。
- *   - 発動位置が乱数で決まるスキル（対照に含まれる場合も）は分位 q=(i+0.5)/Q ごと、決まっているスキルは q=0.5 だけ。
- *   - 種は pairSeed。分位・種・回数が同じなら、位置ごとの短縮秒数の平均は measure_skill_strength の平均と一致する。
+ *   - 発動位置が乱数で決まるスキル（対照に含まれる場合も）は分位 q=(i+0.5)/Q ごと、決まっているスキルは fixed_position_runs 回。
+ *     【派生版で変更】2026-12-19: 分位の入れ方は measure_skill_strength と同じ settingForRun（既定はスキルごとに独立。quantile_mode=SHARED で前と同じ）。
+ *   - 種は pairSeed。分位・種・回数・skill_activate_adjustment が同じなら、位置ごとの短縮秒数の平均は measure_skill_strength の平均と一致する。
+ *   - 【派生版で変更】2026-12-19: measure_skill_strength の既定は NONE（発動判定あり）・fixed_position_runs 100 に変えたが、
+ *     この道具は発動位置と「加速している間」を見るためのものなので、既定は前と同じ ALL（全乱数固定）・1 回のままにする。
  *
  * フレームの読み方（calc2 の updateFrame の順番）:
  *   - frames[0] はスタート時。frames[k]（k>=1）は k 回目の移動。移動のあとでスキルの発動を判定する。
@@ -88,7 +93,15 @@ fun parsePositionRequest(root: JsonObject): PositionSpec {
     listOf("debuffs", "debuff_percents").firstOrNull { root[it] != null && root[it] != JsonNull }?.let {
         throw InputException("$it は skill_activation_positions では使えません（measure_skill_strength と check_stamina で使えます）")
     }
-    val measure = parseMeasureRequest(root, DEFAULT_POSITION_QUANTILES, DEFAULT_POSITION_SEEDS)
+    // 【派生版で追加】2026-12-19: 適性・ステータスの比べは measure_skill_strength だけに足した。この道具では測らない（書いても黙って無視しない）
+    listOf("target_aptitudes", "target_statuses").firstOrNull { root[it] != null && root[it] != JsonNull }?.let {
+        throw InputException("$it は skill_activation_positions では使えません（measure_skill_strength で使えます）")
+    }
+    // 【派生版で変更】2026-12-19: スキル発動の調整と fixed_position_runs の既定は、この道具では前と同じ ALL と 1
+    val measure = parseMeasureRequest(
+        root, DEFAULT_POSITION_QUANTILES, DEFAULT_POSITION_SEEDS,
+        defaultAdjustment = SkillActivateAdjustment.ALL, defaultFixedRuns = 1,
+    )
     if (measure.targets.size > MAX_POSITION_TARGETS) {
         throw InputException("調べるスキル（target_skills）は $MAX_POSITION_TARGETS 本までです: ${measure.targets.size} 本")
     }
@@ -412,11 +425,14 @@ class PositionOutcome internal constructor(
     val threads: Int,
 )
 
-/** 1レース走らせる（measure_skill_strength と同じ走らせ方で、フレームも返す） */
+/**
+ * 1レース走らせる（measure_skill_strength と同じ走らせ方で、フレームも返す）。
+ * 【派生版で変更】2026-12-19: 分位は呼ぶ側が settingForRun で入れた設定を渡す（前は全スキルに同じ分位 quantile を入れていた）
+ */
 internal fun runRaceWithFrames(
-    spec: MeasureSpec, setting: RaceSetting, seed: Long, quantile: Double,
+    spec: MeasureSpec, setting: RaceSetting, seed: Long,
 ): Pair<RaceSimulationResult, RaceState> {
-    return RaceCalculator(spec.system, Random(seed)).simulate(setting.copy(activationRate = quantile))
+    return RaceCalculator(spec.system, Random(seed)).simulate(setting)
 }
 
 /** 種の組ごとの差から強さを出す（measure_skill_strength と同じ集計） */
@@ -443,12 +459,16 @@ suspend fun findSkillActivationPositions(spec: PositionSpec, threads: Int): Posi
         for (i in 0 until if (useQuantiles) measure.quantiles else measure.fixedRuns) {
             val quantileIndex = if (useQuantiles) i else -1 - i
             val seed = pairSeed(measure.baseSeed, s, quantileIndex)
-            val quantile = quantileValue(quantileIndex, measure.quantiles)
-            val (controlResult, controlState) = runRaceWithFrames(measure, controlSetting, seed, quantile)
+            // 【派生版で変更】分位は measure_skill_strength と同じ入れ方（対照とスキルありで、対照のスキルの分位は同じ）
+            val (controlResult, controlState) = runRaceWithFrames(
+                measure, measure.settingForRun(controlSetting, s, quantileIndex, null), seed,
+            )
             val windows = controlState.traceAccelWindows()
             controls += ControlSample(windows, controlResult.maxSpurt)
             targets.forEachIndexed { index, target ->
-                val (result, state) = runRaceWithFrames(measure, settings[index], seed, quantile)
+                val (result, state) = runRaceWithFrames(
+                    measure, measure.settingForRun(settings[index], s, quantileIndex, target), seed,
+                )
                 samples[index] += PairSample(
                     row = if (useQuantiles) i else 0,
                     seedIndex = s,
@@ -486,16 +506,21 @@ suspend fun findSkillActivationPositions(spec: PositionSpec, threads: Int): Posi
     val withoutKeep = if (measure.positionKeep.mode == PositionKeepMode.NONE) emptyList() else {
         val setting = controlSetting.copy(positionKeepMode = PositionKeepMode.NONE)
         withContext(dispatcher) {
+            // 【派生版で変更】分位は組 s を S 通りに分けたもの（INDEPENDENT では対照のスキルごとに並べ替え、並べ替えの種は全組で共通）
+            val key = RaceRandom.mixSeed(measure.baseSeed, "withoutPositionKeep")
             (0 until measure.seeds).map { s ->
                 val (result, state) = runRaceWithFrames(
-                    measure, setting, pairSeed(measure.baseSeed, s, -1), quantileValue(s, measure.seeds),
+                    measure, measure.settingForRun(setting, s, s, null, count = measure.seeds, key = key),
+                    pairSeed(measure.baseSeed, s, -1),
                 )
                 ControlSample(state.traceAccelWindows(), result.maxSpurt)
             }
         }
     }
     // 基準の速度は常時の効果（緑スキル）で変わるので、対照の1レースの設定から読む
-    val (_, reference) = runRaceWithFrames(measure, controlSetting, pairSeed(measure.baseSeed, 0, -1), 0.5)
+    val (_, reference) = runRaceWithFrames(
+        measure, measure.settingForRun(controlSetting, 0, -1, null), pairSeed(measure.baseSeed, 0, -1),
+    )
     return PositionOutcome(
         spec = spec,
         estimate = estimateMeasure(measure),

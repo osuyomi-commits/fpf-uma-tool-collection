@@ -6,6 +6,7 @@
 // 【派生版で追加】スキルの発動位置（skill_activation_positions）のテスト。
 package io.github.mee1080.umasim.race.strength
 
+import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
 import io.github.mee1080.umasim.race.data2.loadLocalSkillData
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -73,7 +74,8 @@ class SkillActivationPositionsTest {
         val skill = spec.targets.single()
         val setting = spec.baseSetting(listOf(skill))
         val runs = listOf(0.05, 0.5, 0.95).map { quantile ->
-            val (result, state) = runRaceWithFrames(spec, setting, 12345L, quantile)
+            // 【派生版で変更】2026-12-19: 分位は設定に入れて渡す
+            val (result, state) = runRaceWithFrames(spec, setting.copy(activationRate = quantile), 12345L)
             state.readActivations(skill.id, result).single().positionM to result.raceTimeWithoutRunUp
         }
         assertEquals(1, runs.toSet().size, "分位で結果が変わった: $runs")
@@ -298,5 +300,13 @@ class SkillActivationPositionsTest {
         val measure = parseMeasureRequest(root)
         assertEquals(DEFAULT_QUANTILES, measure.quantiles)
         assertEquals(DEFAULT_SEEDS, measure.seeds)
+        // 【派生版で追加】2026-12-19: measure_skill_strength の既定は NONE（発動判定あり）・100 回・分位は独立。
+        // この道具は発動位置を見るためのものなので、前と同じ ALL・1 回のまま（分位の割り当て方は共通で独立）
+        assertEquals(SkillActivateAdjustment.NONE, measure.skillActivateAdjustment)
+        assertEquals(DEFAULT_FIXED_POSITION_RUNS, measure.fixedRuns)
+        assertEquals(QuantileMode.INDEPENDENT, measure.quantileMode)
+        assertEquals(SkillActivateAdjustment.ALL, spec.measure.skillActivateAdjustment)
+        assertEquals(1, spec.measure.fixedRuns)
+        assertEquals(QuantileMode.INDEPENDENT, spec.measure.quantileMode)
     }
 }

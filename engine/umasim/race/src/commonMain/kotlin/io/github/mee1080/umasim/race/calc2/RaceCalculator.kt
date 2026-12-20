@@ -37,9 +37,9 @@ class RaceCalculator(
 ) {
 
     fun simulate(setting: RaceSetting): Pair<RaceSimulationResult, RaceState> {
-        // 【派生版で追加】分位の指定（activationRate）か splitRandom があるときだけ、用途ごとに乱数を分ける（測定用）。
+        // 【派生版で追加】分位の指定（activationRate・activationRates）か splitRandom があるときだけ、用途ごとに乱数を分ける（測定用）。
         // 既定は1本の乱数を共有し、呼ぶ順番も upstream と同じ
-        val raceRandom = if (setting.activationRate != null || setting.splitRandom) {
+        val raceRandom = if (setting.activationRate != null || setting.activationRates != null || setting.splitRandom) {
             RaceRandom.split(random.nextLong())
         } else {
             RaceRandom.shared(random)
@@ -79,9 +79,11 @@ class RaceCalculator(
         val virtualLeader = if (!isVirtualLeader && positionKeepMode == PositionKeepMode.VIRTUAL) {
             // 【派生版で変更】ペースメーカーは持久力・掛かりの opt-in を引き継がない（既定の false・null では upstream と同じ）。
             // 乱数は child（共有モードでは同じ1本、分割モードでは別系統）
+            // 【派生版で追加】スキルごとの分位（activationRates）は走者のスキル用なので引き継がない（2026-12-19）。
+            // 同じ id のスキルをペースメーカーが持っていても、走者と同じ位置に揃わない（ペースメーカーのスキルは activationRate か乱数で決まる）
             copy(
                 umaStatus = virtualLeader, positionKeepMode = PositionKeepMode.SPEED_UP,
-                noHpConsumption = false, fixedTemptation = null,
+                noHpConsumption = false, fixedTemptation = null, activationRates = null,
             )
                 .initializeState(raceRandom.child("virtualLeader"), true)
         } else null
@@ -138,7 +140,9 @@ class RaceCalculator(
                 if (range != null) {
                     repeat(count) {
                         val position = raceRandom.of("debuff").nextDouble(range.first, range.second)
-                        simulation.debuffTriggers += position to type
+                        // 【派生版で変更】1発ごとの当たる確率の指定があれば、外れた1発は入れない（位置は外れても引くので、位置の乱数の流れは変わらない）。
+                        // 指定が無ければ upstream どおり全部入れる
+                        if (debuffHits(type, raceRandom)) simulation.debuffTriggers += position to type
                     }
                 }
             }
@@ -166,14 +170,19 @@ private fun RaceSetting.invokeSkills(raceRandom: RaceRandom): List<InvokedSkill>
         }.forEach { skill ->
             val skillRandom = raceRandom.ofSkill(skill.id)
             val calculatedConditions = CalculatedConditions(skillRandom)
+            // 【派生版で追加】スキルごとの分位（activationRates）があれば、このスキルの条件はその分位で発動位置を決める（2026-12-19）。
+            // 載っていなければ元の設定のまま（activationRate か乱数）。設定の写しは位置の分位だけが違う
+            val skillSetting = activationRates?.get(skill.id)
+                ?.let { copy(activationRate = it, activationRates = null) } ?: this@invokeSkills
             if (skill.activateLot == 0 || skillRandom.nextDouble() * 100 < invokeRate) {
                 skill.invokes.forEach { invoke ->
                     add(
                         InvokedSkill(
                             skill,
                             invoke,
-                            checkCondition(skill, invoke.preConditions, this@invokeSkills, calculatedConditions),
-                            checkCondition(skill, invoke.conditions, this@invokeSkills, calculatedConditions),
+                            // 【派生版で変更】this@invokeSkills → skillSetting（分位の指定が無ければ同じもの）
+                            checkCondition(skill, invoke.preConditions, skillSetting, calculatedConditions),
+                            checkCondition(skill, invoke.conditions, skillSetting, calculatedConditions),
                         )
                     )
                 }
@@ -339,7 +348,8 @@ private fun RaceState.updateFrame(): Boolean {
     val debuffs = simulation.debuffTriggers.filter { it.first <= simulation.startPosition }
     debuffs.forEach { (pos, type) ->
         if (simulation.currentTime >= 5.0) {
-            consumeSp(setting.spMax * type.value / 10000.0)
+            // 【派生版で変更】デバフとして記録する（debuff = true。減らし方は同じ）
+            consumeSp(setting.spMax * type.value / 10000.0, debuff = true)
             triggeredDebuffs += type
         }
         simulation.debuffTriggers.remove(pos to type)
@@ -347,7 +357,7 @@ private fun RaceState.updateFrame(): Boolean {
     // 【派生版で追加】合計 % で指定したスタミナデバフ（staminaDrainPosition が null なら何もしない）
     simulation.staminaDrainPosition?.let {
         if (it <= simulation.startPosition) {
-            consumeSp(setting.spMax * setting.staminaDrainPercent / 100.0)
+            consumeSp(setting.spMax * setting.staminaDrainPercent / 100.0, debuff = true)
             simulation.staminaDrainPosition = null
         }
     }
@@ -430,7 +440,8 @@ private fun RaceState.updateFrame(): Boolean {
             if (it.invoke.isRunAtFullSpeedRandom) {
                 // 【派生版で変更】分位の指定があれば、全開スパート開始位置からゴールまでの分位の位置にする。
                 // 無ければ upstream どおり乱数（そのスキル用の乱数）
-                val activationRate = setting.activationRate
+                // 【派生版で変更】スキルごとの分位（activationRates）があればそれを優先する（2026-12-19）
+                val activationRate = setting.activationRates?.get(it.skill.id) ?: setting.activationRate
                 simulation.fullSpurtRandomPosition[it.skill.id] = if (activationRate != null) {
                     simulation.position + clampActivationRate(activationRate) *
                             (setting.courseLength.toDouble() - simulation.position)
@@ -521,7 +532,9 @@ private fun RaceState.startTemptation(triggeredDebuffs: MutableList<DebuffType>)
     setting.debuffCounts.forEach { (type, count) ->
         if (type.trigger is DebuffTrigger.Temptation && type.trigger.phase == currentPhase) {
             repeat(count) {
-                consumeSp(setting.spMax * type.value / 10000.0)
+                // 【派生版で変更】1発ごとの当たる確率の指定があれば、外れた1発は受けない（指定が無ければ upstream どおり全部受ける）
+                if (!setting.debuffHits(type, raceRandom)) return@repeat
+                consumeSp(setting.spMax * type.value / 10000.0, debuff = true)
                 triggeredDebuffs += type
             }
         }
@@ -958,7 +971,16 @@ fun RaceState.applyPositionKeep() {
     }
 }
 
-// 【派生版で追加】持久力を減らす。noHpConsumption のときは減らさない（既定は upstream と同じ引き算）
-private fun RaceState.consumeSp(amount: Double) {
+// 【派生版で追加】持久力を減らす。noHpConsumption のときは減らさない（既定は upstream と同じ引き算）。
+// 2026-12-19: 使おうとした量を、デバフ [debuff] とそれ以外に分けて記録する（記録だけで、減らし方は変えない）
+private fun RaceState.consumeSp(amount: Double, debuff: Boolean = false) {
+    if (debuff) simulation.debuffSpConsumed += amount else simulation.runSpConsumed += amount
     if (!setting.noHpConsumption) simulation.sp -= amount
+}
+
+// 【派生版で追加】相手のデバフ [type] の1発が当たるか（2026-12-19）。当たる確率の指定（debuffActivateRates）にその種類が無ければ、
+// upstream どおり必ず当たり、乱数も引かない。指定があれば専用の乱数（"debuffActivate"）を1つ引く。分割モードではほかの乱数の流れを変えない
+private fun IRaceSetting.debuffHits(type: DebuffType, raceRandom: RaceRandom): Boolean {
+    val rate = debuffActivateRates?.get(type) ?: return true
+    return raceRandom.of("debuffActivate").nextDouble() * 100.0 < rate
 }

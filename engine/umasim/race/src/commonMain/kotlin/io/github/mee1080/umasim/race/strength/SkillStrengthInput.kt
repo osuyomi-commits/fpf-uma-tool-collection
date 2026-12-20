@@ -53,14 +53,106 @@ class InputException(message: String) : IllegalArgumentException(message)
 /** 元にした upstream（mee1080/umasim）のコミット */
 const val UPSTREAM_COMMIT = "38c8759a5d4a24f9485d6c36d15eb5edbf7b66bc"
 
-/** 出力の形式の名前 */
-const val RESULT_FORMAT = "umasim-skill-strength/1"
+/** 出力の形式の名前（【派生版で変更】2026-12-19: 既定の測り方を変えたので /2 にした。項目の形は /1 に quantile_mode を足しただけ） */
+const val RESULT_FORMAT = "umasim-skill-strength/2"
 
 /** 分位の数 Q の既定 */
 const val DEFAULT_QUANTILES = 100
 
 /** 種の組の数 S の既定 */
 const val DEFAULT_SEEDS = 8
+
+/**
+ * 【派生版で追加】位置が決まっているスキルを1組で走らせる回数 fixed_position_runs の既定（2026-12-19: 1 → 100）。
+ * 賢さの発動判定・区間の速度の乱数を毎レース引くようにしたので、1組1回（8対）では CI95 が広すぎる。
+ * 分位で回すスキル（1組 Q=100 回）と同じ回数にそろえ、CI95 を ±0.01 秒前後にする
+ */
+const val DEFAULT_FIXED_POSITION_RUNS = 100
+
+/**
+ * 【派生版で追加】発動位置が乱数で決まるスキルの分位の割り当て方（2026-12-19）。
+ * - INDEPENDENT（既定）: 測るスキルは分位 (i+0.5)/Q を順に通す。ほかのスキル（対照のスキル）は、スキルごとに別の乱数で
+ *   並べ替えた分位を通す（ラテン超方格。各スキルは Q 通りを1回ずつ通るが、スキルどうしの発動位置に相関がない）。
+ * - SHARED: 前の作り方。1回のレースで、測るスキルと対照のスキルの全部に同じ分位がかかる（発動位置がそろって動く）
+ */
+enum class QuantileMode(val label: String) {
+    INDEPENDENT("独立"),
+    SHARED("共通"),
+}
+
+/** 【派生版で追加】分位の割り当て方を読む（INDEPENDENT/SHARED、または 独立/共通） */
+fun parseQuantileMode(text: String): QuantileMode {
+    return QuantileMode.entries.firstOrNull { it.name.equals(text, ignoreCase = true) || it.label == text }
+        ?: throw InputException("quantile_mode「$text」は使えません（INDEPENDENT=独立/SHARED=共通）")
+}
+
+/** 【派生版で追加】測る適性の種類（2026-12-19。target_aptitudes の kind） */
+enum class AptitudeKind(val key: String, val label: String) {
+    // 距離適性（UmaStatus.distanceFit）
+    DISTANCE("distance", "距離"),
+    // バ場適性（UmaStatus.surfaceFit）
+    SURFACE("surface", "バ場"),
+    // 脚質適性（UmaStatus.styleFit）
+    STYLE("style", "脚質"),
+}
+
+/** 【派生版で追加】測るステータスの種類（2026-12-19。target_statuses の stat） */
+enum class StatusKind(val key: String, val label: String) {
+    SPEED("speed", "スピード"),
+    STAMINA("stamina", "スタミナ"),
+    POWER("power", "パワー"),
+    GUTS("guts", "根性"),
+    WISDOM("wisdom", "賢さ"),
+}
+
+/**
+ * 【派生版で追加】ウマ娘の能力を1つだけ変えた比べ（2026-12-19。適性かステータス）。
+ * 対照のレース（今の想定の uma）と、[apply] で1つだけ変えた uma のレースを同じ種・組・回で走らせ、差をとる。
+ * 変えるのは入力の uma（UmaStatus）の値そのもの＝ゲームの画面に出るステータス・適性。
+ * やる気・1200 を超えた分の半減・コースのステータス補正・緑スキル（パッシブ）の加算・適性の補正は、エンジンが今までどおりこの値から計算する
+ */
+sealed class UmaVariant {
+    // 結果の kind（"aptitude" か "status"）
+    abstract val kind: String
+    // 結果の target（distance/surface/style か speed/stamina/power/guts/wisdom）
+    abstract val key: String
+    // 表示用の名前（例「距離適性 A→S」「スピード +100」）
+    abstract val label: String
+
+    /** 今の想定 [uma] から、この1つだけを変えたもの */
+    abstract fun apply(uma: UmaStatus): UmaStatus
+
+    /** 適性を [from] から [to] にする */
+    data class Aptitude(val target: AptitudeKind, val from: FitRank, val to: FitRank) : UmaVariant() {
+        override val kind get() = "aptitude"
+        override val key get() = target.key
+        override val label get() = "${target.label}適性 ${from.name}→${to.name}"
+        override fun apply(uma: UmaStatus): UmaStatus = when (target) {
+            AptitudeKind.DISTANCE -> uma.copy(distanceFit = to)
+            AptitudeKind.SURFACE -> uma.copy(surfaceFit = to)
+            AptitudeKind.STYLE -> uma.copy(styleFit = to)
+        }
+    }
+
+    /** ステータスを [from] から [delta] だけ変える */
+    data class Status(val target: StatusKind, val from: Int, val delta: Int) : UmaVariant() {
+        // 変えた後の値
+        val to: Int get() = from + delta
+        override val kind get() = "status"
+        override val key get() = target.key
+        override val label get() = "${target.label} ${if (delta >= 0) "+" else ""}$delta"
+        override fun apply(uma: UmaStatus): UmaStatus = when (target) {
+            StatusKind.SPEED -> uma.copy(speed = to)
+            StatusKind.STAMINA -> uma.copy(stamina = to)
+            StatusKind.POWER -> uma.copy(power = to)
+            StatusKind.GUTS -> uma.copy(guts = to)
+            StatusKind.WISDOM -> uma.copy(wisdom = to)
+        }
+    }
+}
+
+/** 【派生版で追加】ステータスの伸ばす量の既定（target_statuses の delta を省略したとき） */
+const val DEFAULT_STATUS_DELTA = 100
 
 /** 種の既定（同じ入力なら同じ結果になるよう固定） */
 const val DEFAULT_BASE_SEED = 1L
@@ -94,7 +186,7 @@ data class MeasureSpec(
     val skipped: List<Pair<SkillData, String>>,
     val quantiles: Int,
     val seeds: Int,
-    // 位置が決まっているスキルを1組で何回（別の種で）走らせるか。既定 1
+    // 位置が決まっているスキルを1組で何回（別の種で）走らせるか。【派生版で変更】既定 1 → DEFAULT_FIXED_POSITION_RUNS（2026-12-19）
     val fixedRuns: Int,
     val baseSeed: Long,
     val hpConsumption: Boolean,
@@ -113,11 +205,18 @@ data class MeasureSpec(
     // 既定の false では、体力が少し足りない回に「スパートしない候補」が誤って最速と計算されて選ばれる元の不具合を外す
     // （RaceSetting.dropSlowSpurtCandidates = true）。対照と対象の両方のレースに同じ設定がかかる
     val originalSpurtChoice: Boolean = false,
+    // 【派生版で追加】発動位置の分位の割り当て方（2026-12-19）。既定は INDEPENDENT（スキルごとに独立）。SHARED で前と同じ
+    val quantileMode: QuantileMode = QuantileMode.INDEPENDENT,
+    // 【派生版で追加】適性・ステータスを1つだけ変えて測る比べ（2026-12-19。target_aptitudes・target_statuses。既定の空なら前と同じ）
+    val variants: List<UmaVariant> = emptyList(),
 ) {
-    /** 対照だけの設定（activationRate はレースごとに入れる） */
-    fun baseSetting(skills: List<SkillData>): RaceSetting {
+    /**
+     * 対照だけの設定（activationRate はレースごとに入れる）。
+     * 【派生版で変更】2026-12-19: 走者の能力 [status] を渡せるようにした（適性・ステータスを変えた比べ用。省略時は今の想定の uma で前と同じ）
+     */
+    fun baseSetting(skills: List<SkillData>, status: UmaStatus = uma): RaceSetting {
         return RaceSetting(
-            umaStatus = uma.copy(hasSkills = skills),
+            umaStatus = status.copy(hasSkills = skills),
             track = course.track,
             skillActivateAdjustment = skillActivateAdjustment,
             positionKeepMode = positionKeep.mode,
@@ -136,6 +235,9 @@ data class MeasureSpec(
     /** 対照のスキルに発動位置が乱数で決まるものがあるか（あれば全対象を Q 個の分位で回す） */
     val controlHasRandomPosition: Boolean by lazy { controlSkills.any { it.hasRandomPosition() } }
 
+    /** 【派生版で追加】対照のスキルのうち、発動位置が乱数で決まるものの id（INDEPENDENT ではこれらに並べ替えた分位を入れる） */
+    val controlRandomSkillIds: List<String> by lazy { controlSkills.filter { it.hasRandomPosition() }.map { it.id } }
+
     /** 対象 [skill] を分位で回すか（自身か対照に発動位置が乱数で決まるスキルがあるか） */
     fun usesQuantiles(skill: SkillData): Boolean = controlHasRandomPosition || skill.hasRandomPosition()
 
@@ -144,6 +246,17 @@ data class MeasureSpec(
 
     /** 対象 [skill] を1組で走らせる回数（分位で回すなら Q、回さないなら fixedRuns） */
     fun runsPerSeed(skill: SkillData): Int = if (usesQuantiles(skill)) quantiles else fixedRuns
+
+    // 【派生版で追加】適性・ステータスの比べ（2026-12-19）は、位置が決まっているスキルと同じ扱いにする。
+    // 対照に位置が乱数のスキルがあれば Q 個の分位の回（対照のスキルの分位は並べ替えのまま）、無ければ fixed_position_runs 回
+    /** 適性・ステータスの比べを分位の回で走らせるか */
+    val variantUsesQuantiles: Boolean get() = controlHasRandomPosition
+
+    /** 適性・ステータスの比べの分位の数（分位で回さないなら 1） */
+    val variantQuantileCount: Int get() = if (variantUsesQuantiles) quantiles else 1
+
+    /** 適性・ステータスの比べを1組で走らせる回数 */
+    val variantRunsPerSeed: Int get() = if (variantUsesQuantiles) quantiles else fixedRuns
 }
 
 // ---- JSON の読み取りの道具（【派生版で変更】check_stamina でも使うものは internal にした） ----
@@ -237,7 +350,7 @@ fun parsePositionKeepMode(text: String): PositionKeepMode {
         )
 }
 
-/** スキル発動の調整（NONE/YES/ALL、または 無/確定発動/全乱数固定） */
+/** スキル発動の調整（NONE/YES/ALL、または 無/確定発動/全乱数固定）。【派生版で変更】measure_skill_strength の既定は 2026-12-19 から NONE */
 fun parseSkillActivateAdjustment(text: String): SkillActivateAdjustment {
     return SkillActivateAdjustment.entries.firstOrNull { it.name.equals(text, ignoreCase = true) || it.label == text }
         ?: throw InputException("skill_activate_adjustment「$text」は使えません（NONE=無/YES=確定発動/ALL=全乱数固定）")
@@ -470,11 +583,17 @@ fun parseSystemSetting(root: JsonObject): SystemSetting {
 /**
  * スキルの強さの測定の入力を読む（形は docs のスキーマ、MCP の measure_skill_strength の入力と同じ）。
  * 【派生版で変更】skill_activation_positions とも共有するため、分位の数・種の数の既定を渡せるようにした（省略時は前と同じ）。
+ * 2026-12-19: スキル発動の調整と fixed_position_runs の既定も渡せるようにした。measure_skill_strength の既定は
+ * NONE（賢さの発動判定・区間の速度の乱数・掛かり・出遅れ・下り坂モード・スパート候補の判定をゲームどおりに引く）と 100 回
  */
 fun parseMeasureRequest(
     root: JsonObject,
     defaultQuantiles: Int = DEFAULT_QUANTILES,
     defaultSeeds: Int = DEFAULT_SEEDS,
+    // 【派生版で追加】skill_activate_adjustment を省略したときの値（2026-12-19。measure_skill_strength は NONE）
+    defaultAdjustment: SkillActivateAdjustment = SkillActivateAdjustment.NONE,
+    // 【派生版で追加】fixed_position_runs を省略したときの値（2026-12-19。measure_skill_strength は 100）
+    defaultFixedRuns: Int = DEFAULT_FIXED_POSITION_RUNS,
 ): MeasureSpec {
     val course = parseCourse(root.optObject("course", "コース") ?: throw InputException("コース（course）が必要です"))
     val umaObj = root.optObject("uma", "ウマ娘") ?: throw InputException("ウマ娘の能力（uma）が必要です")
@@ -482,7 +601,11 @@ fun parseMeasureRequest(
     val controlSkills = (root.optStringList("control_skills", "対照のスキル") ?: emptyList()).map { resolveSkill(it) }
     val targetNames = root.optStringList("target_skills", "測るスキル")
     val excludeRarities = root.optStringList("exclude_rarities", "除くレアリティ")?.toSet() ?: emptySet()
-    val rawTargets = targetNames?.map { resolveSkill(it) } ?: candidateSkills(uma.style, course.detail)
+    // 【派生版で追加】適性・ステータスを1つだけ変えて測る比べ（2026-12-19。target_aptitudes・target_statuses）
+    val variants = parseVariants(root, uma)
+    // 【派生版で変更】target_skills を省略しても、適性・ステータスだけを頼んだとき（variants がある）は全スキルを集めない
+    val rawTargets = targetNames?.map { resolveSkill(it) }
+        ?: if (variants.isNotEmpty()) emptyList() else candidateSkills(uma.style, course.detail)
     val controlIds = controlSkills.map { it.id }.toSet()
     val skipped = mutableListOf<Pair<SkillData, String>>()
     val targets = mutableListOf<SkillData>()
@@ -499,12 +622,16 @@ fun parseMeasureRequest(
     if (quantiles !in 1..10000) throw InputException("分位の数（quantiles）は 1〜10000 で指定してください")
     val seeds = root.optInt("seeds", "種の数 S") ?: defaultSeeds
     if (seeds !in 1..10000) throw InputException("種の数（seeds）は 1〜10000 で指定してください")
-    val fixedRuns = root.optInt("fixed_position_runs", "位置が決まっているスキルの1組の回数") ?: 1
+    // 【派生版で変更】省略時の回数を引数で決める（2026-12-19。前は 1 固定）
+    val fixedRuns = root.optInt("fixed_position_runs", "位置が決まっているスキルの1組の回数") ?: defaultFixedRuns
     if (fixedRuns !in 1..10000) throw InputException("fixed_position_runs は 1〜10000 で指定してください")
     val baseSeed = root.optLong("seed", "種") ?: DEFAULT_BASE_SEED
     val hpConsumption = root.optBoolean("hp_consumption", "体力を減らすか") ?: true
     val adjustment = root.optString("skill_activate_adjustment", "スキル発動の調整")
-        ?.let { parseSkillActivateAdjustment(it) } ?: SkillActivateAdjustment.ALL
+        // 【派生版で変更】省略時の値を引数で決める（2026-12-19。前は ALL 固定）
+        ?.let { parseSkillActivateAdjustment(it) } ?: defaultAdjustment
+    // 【派生版で追加】発動位置の分位の割り当て方（省略時は INDEPENDENT）
+    val quantileMode = root.optString("quantile_mode", "分位の割り当て方")?.let { parseQuantileMode(it) } ?: QuantileMode.INDEPENDENT
     val positionKeep = parsePositionKeep(root, required = true)!!
     val threads = root.optInt("threads", "スレッド数")
     if (threads != null && threads !in 1..256) throw InputException("スレッド数（threads）は 1〜256 で指定してください")
@@ -520,7 +647,8 @@ fun parseMeasureRequest(
         uma = uma,
         controlSkills = controlSkills,
         targets = targets,
-        targetsSpecified = targetNames != null,
+        // 【派生版で変更】適性・ステータスだけを頼んだときも「指定」（全スキルは集めていない）
+        targetsSpecified = targetNames != null || variants.isNotEmpty(),
         skipped = skipped,
         quantiles = quantiles,
         seeds = seeds,
@@ -535,7 +663,107 @@ fun parseMeasureRequest(
         debuffs = debuffs,
         debuffPercent = debuffPercent,
         originalSpurtChoice = parseOriginalSpurtChoice(root),
+        quantileMode = quantileMode,
+        // 【派生版で追加】適性・ステータスの比べ（2026-12-19）
+        variants = variants,
     )
+}
+
+/** 【派生版で追加】適性の種類を読む（distance/surface/style、または 距離/バ場/脚質。「距離適性」のように「適性」が付いてもよい） */
+fun parseAptitudeKind(text: String): AptitudeKind {
+    val bare = text.trim().removeSuffix("適性")
+    return AptitudeKind.entries.firstOrNull {
+        it.key.equals(bare, ignoreCase = true) || it.name.equals(bare, ignoreCase = true) || it.label == bare
+    } ?: throw InputException("適性の種類「$text」は使えません（distance=距離/surface=バ場/style=脚質）")
+}
+
+/** 【派生版で追加】ステータスの種類を読む（speed/stamina/power/guts/wisdom、または スピード/スタミナ/パワー/根性/賢さ） */
+fun parseStatusKind(text: String): StatusKind {
+    val bare = text.trim()
+    return StatusKind.entries.firstOrNull {
+        it.key.equals(bare, ignoreCase = true) || it.name.equals(bare, ignoreCase = true) || it.label == bare
+    } ?: throw InputException("ステータスの種類「$text」は使えません（${StatusKind.entries.joinToString("/") { "${it.key}=${it.label}" }}）")
+}
+
+/**
+ * 【派生版で追加】適性・ステータスを1つだけ変えて測る比べを読む（2026-12-19）。
+ * - target_aptitudes: [{"kind": "distance|surface|style", "to": "S"}]。to を省くと今の想定から1段上（今が S ならエラー）。
+ *   文字だけ（例 "distance"）でもよい（to を省いたのと同じ）。to が今の想定と同じなら差は 0、下げる指定もできる。
+ * - target_statuses: [{"stat": "speed|stamina|power|guts|wisdom", "delta": 100}]。delta の既定は DEFAULT_STATUS_DELTA。
+ *   文字だけ（例 "speed"）でもよい。変えた後の値は uma のステータスと同じく 1〜9999。
+ * 同じ指定が重なったら1つにする。並びは入力の順（適性 → ステータス）
+ */
+internal fun parseVariants(root: JsonObject, uma: UmaStatus): List<UmaVariant> {
+    val list = mutableListOf<UmaVariant>()
+    root.opt("target_aptitudes")?.let { element ->
+        val array = element as? JsonArray
+            ?: throw InputException("測る適性（target_aptitudes）は配列で指定してください（例 [{\"kind\": \"distance\", \"to\": \"S\"}]）")
+        array.forEach { item ->
+            // 1つ分の kind と to（文字だけなら to は省略扱い）
+            val (kindText, toText) = when (item) {
+                is JsonPrimitive -> item.content to null
+                is JsonObject -> {
+                    // 書き間違いを黙って無視しない
+                    (item.keys - setOf("kind", "to")).firstOrNull()?.let {
+                        throw InputException("target_aptitudes の「$it」という項目はありません（kind・to）")
+                    }
+                    (item.optString("kind", "測る適性の種類") ?: throw InputException("target_aptitudes の各項目に kind（distance/surface/style）が必要です")) to
+                            item.optString("to", "適性の上げ先")
+                }
+                else -> throw InputException("target_aptitudes の各項目は {\"kind\": ..., \"to\": ...} か文字で指定してください")
+            }
+            val kind = parseAptitudeKind(kindText)
+            // 今の想定の適性
+            val from = when (kind) {
+                AptitudeKind.DISTANCE -> uma.distanceFit
+                AptitudeKind.SURFACE -> uma.surfaceFit
+                AptitudeKind.STYLE -> uma.styleFit
+            }
+            // 上げ先（省略時は1段上。FitRank は S, A, B, … の順なので ordinal が1つ小さいもの）
+            val to = toText?.let { parseFit(it, "${kind.label}適性の上げ先（to）") } ?: run {
+                if (from == FitRank.S) {
+                    throw InputException("${kind.label}適性は今の想定が S なので1段上げられません。target_aptitudes の to で上げ先を指定してください")
+                }
+                FitRank.entries[from.ordinal - 1]
+            }
+            list += UmaVariant.Aptitude(kind, from, to)
+        }
+    }
+    root.opt("target_statuses")?.let { element ->
+        val array = element as? JsonArray
+            ?: throw InputException("測るステータス（target_statuses）は配列で指定してください（例 [{\"stat\": \"speed\", \"delta\": 100}]）")
+        array.forEach { item ->
+            // 1つ分の stat と delta（文字だけなら delta は既定）
+            val (statText, delta) = when (item) {
+                is JsonPrimitive -> item.content to DEFAULT_STATUS_DELTA
+                is JsonObject -> {
+                    // 書き間違いを黙って無視しない
+                    (item.keys - setOf("stat", "delta")).firstOrNull()?.let {
+                        throw InputException("target_statuses の「$it」という項目はありません（stat・delta）")
+                    }
+                    (item.optString("stat", "測るステータスの種類") ?: throw InputException("target_statuses の各項目に stat（speed/stamina/power/guts/wisdom）が必要です")) to
+                            (item.optInt("delta", "ステータスの伸ばす量") ?: DEFAULT_STATUS_DELTA)
+                }
+                else -> throw InputException("target_statuses の各項目は {\"stat\": ..., \"delta\": ...} か文字で指定してください")
+            }
+            val kind = parseStatusKind(statText)
+            // 今の想定の値
+            val from = when (kind) {
+                StatusKind.SPEED -> uma.speed
+                StatusKind.STAMINA -> uma.stamina
+                StatusKind.POWER -> uma.power
+                StatusKind.GUTS -> uma.guts
+                StatusKind.WISDOM -> uma.wisdom
+            }
+            // 変えた後も uma のステータスと同じ範囲（parseUmaStatus の 1〜9999）に入れる
+            if (from + delta !in 1..9999) {
+                throw InputException("${kind.label}を $from から ${delta} 変えると ${from + delta} になり、1〜9999 を外れます")
+            }
+            list += UmaVariant.Status(kind, from, delta)
+        }
+    }
+    // 同じ指定が重なったら1つにする（data class の等しさ）
+    return list.distinct()
 }
 
 /** 【派生版で追加】元の umasim と同じスパートの選び方にするか（original_spurt_choice）。省略時は false（元の不具合を外す） */

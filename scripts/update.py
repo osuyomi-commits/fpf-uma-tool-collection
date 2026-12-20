@@ -11,7 +11,7 @@
     python scripts/update.py remove-hook    自動の確認をやめる
 
 決まり:
-    - 在庫（inventory/）・記録（records/）・データ（data/）・自分用の設定には触らない。
+    - 自分の因子（inventory/）・記録（records/）・データ（data/）・自分用の設定には触らない。
     - 自動でするのは「確かめて知らせる」まで。書き換えは apply --yes のときだけ。
     - 落としてきたファイルは、一覧（update-manifest.json）のハッシュと全部合うことを確かめてから書き換える。
     - Python 3.9 以上、標準ライブラリだけ（pip は要らない）。

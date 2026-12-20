@@ -20,6 +20,7 @@
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -98,7 +99,8 @@ STATUS_JA = {"speed": "スピード", "stamina": "スタミナ", "power": "パ�
 # サポカのレア度の数字（1/2/3）と ID の先頭の数字が一致し、最大レベルも R40・SR45・SSR50 と並ぶ
 CARD_RARITY_LABEL = {1: "R", 2: "SR", 3: "SSR"}
 
-# スキルの rarity 欄の呼び名（special だけは意味を確かめていないので、そのまま出す）
+# スキルの rarity 欄の呼び名（special のうち継承進化固有は mark_inherit_evo で「継承進化固有」にする。
+# ほかの special は意味を確かめていないので、そのまま出す）
 SKILL_RARITY_JA = {
     "normal": "通常(白)",
     "rare": "レア(金)",
@@ -114,7 +116,12 @@ SKILL_RARITY_JA = {
 SKILL_RARITY_ALIAS = {
     "白": "normal", "金": "rare", "固有": "unique", "継承": "inherit", "継承固有": "inherit",
     "進化": "evo", "マイナス": "minus", "シナリオ": "scenario",
+    "継承進化固有": "inherit_evo", "継承進化": "inherit_evo",
 }
+
+# 継承進化固有（rarity は special のまま。区分の欄の代わりにこの呼び名で絞れるようにする）
+INHERIT_EVO = "inherit_evo"
+INHERIT_EVO_JA = "継承進化固有"
 
 # サポカのタイプ（support_card.txt に入っている表記のまま）
 CARD_TYPES = ["スピード", "スタミナ", "パワー", "根性", "賢さ", "友人", "グループ"]
@@ -249,7 +256,42 @@ def parse_skills(text):
             "condition_texts": list(info[1:]),
             "notes": list(item.get("description") or []),
         })
+    return mark_inherit_evo(skills)
+
+
+def mark_inherit_evo(skills):
+    """継承進化固有に印を付ける（skills をその場で直して返す）。
+
+    継承進化固有は、rarity が special で、group が継承固有（rarity inherit）と同じスキル。名前も継承固有と同じなので、
+    名前だけで引くと取り違える（ID で分ける）。rarity special にはシナリオ固有なども入るので、rarity だけでは決めない。
+    2026-12-19 に変換済みのデータで確かめた3本（黄金を訪ねて・光れ！弾けろ！超新星爆発！・ずっとずっと輝いて）は、
+    同じ名前の継承固有より効果の数値が大きく、データの必要 Pt の欄は空（同じ group の継承固有は 200）。
+    取る条件（2026-12-19 本人）: その固有スキルの持ち主の衣装を、因子の「親」（育成ウマ娘の直下の2人のどちらか）に置けば取れる。
+    「祖」（親の下の4人）に置くと、同じ系統の継承固有の方になる。持ち主の衣装は、同じ group の固有スキル（rarity unique）の
+    holder から引く（inherit_evo_holder）。必要 SP のゲームでの値は未確認（見込みは継承固有と同じ 200）。
+    """
+    inherits = {}
+    holders = {}
+    for skill in skills:
+        if skill.get("rarity") == "inherit" and skill.get("group") is not None:
+            inherits.setdefault(skill["group"], skill)
+        if skill.get("rarity") == "unique" and skill.get("group") is not None and skill.get("holder"):
+            holders.setdefault(skill["group"], skill["holder"])
+    for skill in skills:
+        pair = inherits.get(skill.get("group")) if skill.get("rarity") == "special" else None
+        skill["inherit_evo"] = pair is not None
+        if pair is not None:
+            skill["rarity_ja"] = INHERIT_EVO_JA
+            skill["inherit_pair_id"] = pair["id"]
+            skill["inherit_pair_sp"] = pair.get("sp")
+            # 持ち主の衣装（この衣装を親に置くと継承進化固有が取れる）。データに無ければ None
+            skill["inherit_evo_holder"] = holders.get(skill.get("group"))
     return skills
+
+
+def inherit_evo_names(skills):
+    """継承進化固有があるスキルの名前の集合。この名前の緑因子を持つ個体を親に置くと、継承固有の代わりに継承進化固有になる。"""
+    return set(s["name"] for s in skills or [] if s.get("inherit_evo"))
 
 
 def parse_cards(text):
@@ -546,6 +588,8 @@ def load_converted(root):
         for _name, (_parser, out_name) in PARSERS.items():
             with open(os.path.join(folder, out_name), encoding="utf-8") as f:
                 data[out_name[:-5]] = json.load(f)
+        # 前に変換したデータにも継承進化固有の印を付ける（形式は変えない）
+        mark_inherit_evo(data.get("skills") or [])
     except DataError:
         raise
     except (OSError, ValueError):
@@ -631,7 +675,10 @@ def search_skills(skills, query, rarity=None):
     q = normalize(query)
     hits = []
     for order, skill in enumerate(skills):
-        if rarity and skill["rarity"] != rarity:
+        if rarity == INHERIT_EVO:
+            if not skill.get("inherit_evo"):
+                continue
+        elif rarity and skill["rarity"] != rarity:
             continue
         rank = match_rank(q, skill["name"])
         if rank is None:
@@ -843,7 +890,7 @@ def cmd_search(root, args):
     kind = args.kind
     if kind == "skill":
         rarity = SKILL_RARITY_ALIAS.get(args.rarity, args.rarity) if args.rarity else None
-        if rarity and rarity not in SKILL_RARITY_JA:
+        if rarity and rarity not in SKILL_RARITY_JA and rarity != INHERIT_EVO:
             raise DataError("--rarity は %s のどれかで指定してください。" % " / ".join(list(SKILL_RARITY_JA) + list(SKILL_RARITY_ALIAS)))
         hits = search_skills(data["skills"], query, rarity)
         if args.json:
@@ -897,6 +944,199 @@ def cmd_cards_with(root, args):
     print()
     print("注意: サポカの「スキル」欄の一覧です。練習で出るヒントのほかにイベントで得るスキルが混ざるかは未確認です。")
     print(footer(data["meta"]))
+
+
+# ---------------------------------------------------------------------------
+# 進化スキルの組（同じ元スキルから進化する候補は1つだけ）
+# ---------------------------------------------------------------------------
+# 決め（2026-12-19 ユーザー「金剛不壊＋隠せぬ輝きは不可能な選び方ですよね？」）:
+#   同じ元スキルから進化する候補のうち、取れるのは1つだけ。umasim のデータでは、進化スキルと元のスキル（白・金）が
+#   同じ group を持つ（例 金剛不壊・隠せぬ輝きは潜伏態勢・静かな呼吸と同じ group）。だから group ごとに1つだけ選べる。
+#   2026-12-19 に変換済みのデータの進化スキル全部（276 衣装）で、同じ group の候補が ID の同じ枠（下から3桁目）に
+#   そろっていることを確かめた（ID の並びは目安で、決まりの根拠は group）。
+#   進化スキルは元の金を取ったうえで進化し、元の金の SP は予算から払い、元の金の効果は進化スキルに置き換わる
+#   （2026-12-19 ユーザー確認）。だから元スキルのうち金（rarity rare）を「元の金」として出す。
+
+# 進化スキルの組の既定の数（このリポジトリの前提は「固有スキルと進化スキル2つ」）
+EVO_PICK_DEFAULT = 2
+
+
+def inherit_evo_rows(skills):
+    """継承進化固有と、同じ名前・同じ group の継承固有の対の一覧。"""
+    by_id = {x["id"]: x for x in skills}
+    rows = []
+    for skill in skills:
+        if skill.get("inherit_evo"):
+            rows.append({"name": skill["name"], "id": skill["id"], "group": skill.get("group"),
+                         "inherit_id": skill["inherit_pair_id"], "inherit_sp": skill.get("inherit_pair_sp"),
+                         "sp": skill.get("sp"), "holder": skill.get("inherit_evo_holder"),
+                         "conditions": skill.get("condition_texts") or [],
+                         "inherit_conditions": (by_id.get(skill["inherit_pair_id"]) or {}).get("condition_texts") or []})
+    return rows
+
+
+def render_inherit_evo(rows):
+    out = ["継承進化固有（rarity special で、group が継承固有と同じもの）: %d 本" % len(rows), ""]
+    table = [[r["name"], r["id"], r["inherit_id"], str(r["group"]), r.get("holder") or "不明",
+              "空" if r["sp"] is None else r["sp"], "" if r["inherit_sp"] is None else r["inherit_sp"]] for r in rows]
+    out.append(format_table(["名前", "継承進化固有の ID", "継承固有の ID", "group", "持ち主の衣装（親に置く）",
+                             "必要Pt（データ）", "継承固有の必要Pt"], table))
+    for r in rows:
+        out += ["", "■ %s" % r["name"]]
+        out += ["  継承進化固有（%s）: %s" % (r["id"], t) for t in r["conditions"]]
+        out += ["  継承固有（%s）: %s" % (r["inherit_id"], t) for t in r["inherit_conditions"]]
+    out += ["", "名前は継承固有と同じなので、umasim には ID（または「名前|special」）で渡す。",
+            "取る条件: 持ち主の衣装を因子の親（育成ウマ娘の直下の2人のどちらか）に置けば取れる（2026-12-19 本人）。"
+            "祖（親の下の4人）に置くと継承固有の方になる。同じ系統の継承固有とはどちらか1つ。",
+            "必要 SP: データの欄は空。見込みは継承固有と同じ 200（ゲームでの値は未確認）。"]
+    return "\n".join(out)
+
+
+def cmd_inherit_evo(root, args):
+    """inherit-evo サブコマンド: 継承進化固有の一覧を出す。"""
+    data = load_converted(root)
+    rows = inherit_evo_rows(data["skills"])
+    if args.json:
+        _emit(rows, True)
+        return
+    print(render_inherit_evo(rows))
+    print()
+    print(footer(data["meta"]))
+
+
+def find_one_chara(outfits, query):
+    """育成ウマ娘を ID（数字）か名前で1つに決める。0件・複数は候補を見せて止める。"""
+    text = (query or "").strip()
+    if text.isdigit():
+        hits = [o for o in outfits if str(o["id"]) == text]
+    else:
+        hits = search_charas(outfits, text)
+        exact = [o for o in hits if normalize(o["name"]) == normalize(text)]
+        hits = exact or hits
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        raise DataError("育成ウマ娘「%s」が見つかりません。search chara で名前か ID を確かめてください。" % query)
+    raise DataError("育成ウマ娘「%s」が複数あります（%s）。衣装つきの名前か ID で指定してください。" % (
+        query, "、".join("%s(ID %s)" % (o["name"], o["id"]) for o in hits[:10])))
+
+
+def evo_groups(skills, outfit):
+    """その育成ウマ娘の進化スキルを、元スキル（group）ごとにまとめる。
+
+    戻り値は [{"group", "slot", "bases": [元スキルの名前…], "base_golds": [元の金の名前…], "evos": [進化スキル…]}]（ID の順）。
+    bases は、その衣装の所持スキル（どのレアリティ・ランクでも）のうち同じ group のもの。無ければデータの同じ group の
+    白・金。group が無い進化スキルは、それだけで1つのまとまりにする（ほかと組んでよい）。
+    """
+    evos = sorted([s for s in skills if s.get("rarity") == "evo" and s.get("holder") == outfit["name"]],
+                  key=lambda s: s["id"])
+    own = []
+    for v in outfit.get("variants", []):
+        for name in v.get("skills", []):
+            if name not in own:
+                own.append(name)
+    by_name = {}
+    for s in skills:
+        by_name.setdefault(s["name"], s)
+    groups = []
+    for s in evos:
+        key = s.get("group")
+        g = next((x for x in groups if key is not None and x["group"] == key), None)
+        if g is None:
+            bases = [n for n in own if key is not None and (by_name.get(n) or {}).get("group") == key]
+            if not bases and key is not None:
+                bases = [x["name"] for x in skills if x.get("group") == key and x.get("rarity") in ("normal", "rare")]
+            golds = [n for n in bases if (by_name.get(n) or {}).get("rarity") == "rare"]
+            g = {"group": key, "slot": s["id"][-3:-2] if len(s["id"]) >= 3 else "", "bases": bases,
+                 "base_golds": golds, "evos": []}
+            groups.append(g)
+        g["evos"].append(s)
+    return groups
+
+
+def evo_combos(groups, count=EVO_PICK_DEFAULT):
+    """選べる進化スキルの組（元スキルごとに1つ）を全部返す。各組は進化スキルの並び。"""
+    out = []
+    for picked in itertools.combinations(groups, count):
+        for combo in itertools.product(*[g["evos"] for g in picked]):
+            out.append(list(combo))
+    return out
+
+
+def check_evo_combo(groups, names):
+    """進化スキルの名前の並びが選べる組か。(選べるか, わけの並び) を返す。名前が見つからなければ DataError。"""
+    where = {}
+    for g in groups:
+        for s in g["evos"]:
+            where[normalize(s["name"])] = (s, g)
+    reasons, used = [], {}
+    for name in names:
+        hit = where.get(normalize(name.strip()))
+        if hit is None:
+            raise DataError("「%s」はこの育成ウマ娘の進化スキルにありません（%s）。" % (
+                name, "、".join(s["name"] for g in groups for s in g["evos"])))
+        s, g = hit
+        key = id(g)
+        if key in used and used[key]["id"] != s["id"]:
+            reasons.append("%s と %s は同じ元スキル（%s。group %s）から進化するので、どちらか1つしか取れない" % (
+                used[key]["name"], s["name"], "・".join(g["bases"]) or "不明", g["group"]))
+        used.setdefault(key, s)
+    return not reasons, reasons
+
+
+def render_evo(outfit, groups, combos, count):
+    """進化スキルのまとまりと、選べる組の表。"""
+    out = ["%s（ID %s）の進化スキル（元スキルごと。1つのまとまりから取れるのは1つだけ）" % (outfit["name"], outfit["id"]), ""]
+    rows = []
+    for g in groups:
+        for s in g["evos"]:
+            rows.append(["・".join(g["bases"]) or "不明", "・".join(g["base_golds"]) or "なし（データに無い）",
+                         str(g["group"]), s["name"], s["id"]])
+    out.append(format_table(["元スキル", "元の金", "group", "進化スキル", "ID"], rows))
+    out += ["", "進化スキルは元の金を取ったうえで進化する。元の金の SP は予算から払い、元の金の効果は進化スキルに置き換わる（別には残らない）。"]
+    out += ["", "選べる組（%d つ）: %d 通り" % (count, len(combos))]
+    for k, combo in enumerate(combos, 1):
+        out.append("  %d. %s" % (k, " ＋ ".join(s["name"] for s in combo)))
+    if not combos:
+        out.append("  （元スキルのまとまりが %d つ未満なので、%d つの組は作れません）" % (count, count))
+    return "\n".join(out)
+
+
+def cmd_evo(root, args):
+    """evo サブコマンド: 育成ウマ娘の進化スキルを元スキルごとにまとめ、選べる組を出す。--check で組を判定する。"""
+    data = load_converted(root)
+    outfit = find_one_chara(data["charas"], " ".join(args.query))
+    groups = evo_groups(data["skills"], outfit)
+    if not groups:
+        raise DataError("%s の進化スキルがデータにありません。" % outfit["name"])
+    count = args.count
+    combos = evo_combos(groups, count)
+    result = {"chara": outfit["name"], "chara_id": outfit["id"],
+              "groups": [{"group": g["group"], "slot": g["slot"], "bases": g["bases"], "base_golds": g["base_golds"],
+                          "evos": [{"id": s["id"], "name": s["name"]} for s in g["evos"]]} for g in groups],
+              "combos": [[s["name"] for s in c] for c in combos]}
+    ok, reasons = True, []
+    if args.check:
+        names = [n for n in args.check.replace("、", ",").replace("＋", ",").replace("+", ",").split(",") if n.strip()]
+        ok, reasons = check_evo_combo(groups, names)
+        result["check"] = {"names": names, "ok": ok, "reasons": reasons}
+    if args.json:
+        _emit(result, True)
+    else:
+        print(render_evo(outfit, groups, combos, count))
+        if args.check:
+            print()
+            print("判定: %s は%s" % (" ＋ ".join(result["check"]["names"]), "選べる組です。" if ok else "選べない組です。"))
+            for r in reasons:
+                print("  - " + r)
+        print()
+        print(footer(data["meta"]))
+    if args.check and not ok:
+        raise EvoComboRejected()
+
+
+class EvoComboRejected(Exception):
+    """--check の組が選べないとき（終了コード 3 で知らせる。メッセージはもう出してある）。"""
 
 
 class JaFormatter(argparse.HelpFormatter):
@@ -955,7 +1195,7 @@ def build_parser():
 
     p_skill = kinds.add_parser("skill", help="スキルを名前で引く")
     common(p_skill)
-    p_skill.add_argument("--rarity", help="区分で絞る: normal rare unique inherit evo minus scenario special（白・金・固有・継承・進化も可）")
+    p_skill.add_argument("--rarity", help="区分で絞る: normal rare unique inherit evo minus scenario special（白・金・固有・継承・進化・継承進化固有も可）")
 
     p_card = kinds.add_parser("card", help="サポカをカード名・キャラ名で引く")
     common(p_card)
@@ -972,6 +1212,15 @@ def build_parser():
     p_with.add_argument("query", nargs="+", help="スキル名（完全に一致するものがあればそれだけ、無ければ一部一致）")
     p_with.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="表示する件数の上限（既定 %d）" % DEFAULT_LIMIT)
     p_with.add_argument("--json", action="store_true", help="表の代わりに JSON で出す")
+
+    p_ie = sub.add_parser("inherit-evo", help="継承進化固有（継承固有と同じ名前で効果の高いもの）の一覧を出す")
+    p_ie.add_argument("--json", action="store_true", help="表の代わりに JSON で出す")
+
+    p_evo = sub.add_parser("evo", help="育成ウマ娘の進化スキルを元スキルごとにまとめ、選べる組を出す（--check で組を判定）")
+    p_evo.add_argument("query", nargs="+", help="育成ウマ娘の衣装つきの名前か ID")
+    p_evo.add_argument("--count", type=int, default=EVO_PICK_DEFAULT, help="組にする進化スキルの数（既定 %d）" % EVO_PICK_DEFAULT)
+    p_evo.add_argument("--check", metavar="名前,名前", help="この組が選べるかを判定する（選べなければ終了コード 3）")
+    p_evo.add_argument("--json", action="store_true", help="表の代わりに JSON で出す")
     return parser
 
 
@@ -996,11 +1245,17 @@ def main(argv=None, root=None):
             cmd_convert(root)
         elif args.command == "search":
             cmd_search(root, args)
+        elif args.command == "evo":
+            cmd_evo(root, args)
+        elif args.command == "inherit-evo":
+            cmd_inherit_evo(root, args)
         else:
             cmd_cards_with(root, args)
     except DataError as e:
         print("エラー: %s" % e, file=sys.stderr)
         return 1
+    except EvoComboRejected:
+        return 3
     return 0
 
 

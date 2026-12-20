@@ -350,7 +350,134 @@ class NewCsvTest(unittest.TestCase):
         uma_checker_csv.apply_skill_names(self.parsed, NEW_SKILLS)
         text = uma_checker_csv.render_markdown(self.parsed, uma_checker_csv.acquired_skills(self.parsed), "取得にしたスキル")
         self.assertIn("サポカの金の選択", text)
-        self.assertIn("| test-gold-group | 910000001 | テスト新金 |", text)
+        self.assertIn("| test-gold-group | [試験服]新サポカ | 910000001 | テスト新金 | 910000001 | ○ | 3 | 200 |", text)
+        # --alt が無いと候補は分からないので、替えた CSV を渡すよう案内する
+        self.assertIn("--alt", text)
+
+
+# 金の選択だけを替えた CSV の見本（名前・ID は架空）。2026-12-19 に uma-checker の実物の CSV で確かめた形をまねる:
+#   - goldChoice の値は、イベントの選択肢の ID（support-<サポカの ID>-…）のことも、スキルの ID のこともある。
+#   - 選ばなかった金も「未取得・出どころ＝そのサポカ」で出る。選んだ金は「取得・ヒント Lv がひとつ高い」。
+#   - 選んだ金が「未取得・出どころが空」で出ることがある。未取得で出どころもヒントも無い行は抜いてある。
+#   - 選択と関係なく取れる金（金オ）は、どの CSV でも取得。
+SAMPLE_GOLD_MAIN = "﻿" + "\n".join([
+    '"kind","id","value","name","source","hintLevel","requiredSp"',
+    '"setting","knowledge","kiremono"',
+    '"goldChoice","support-30001-event-10","11"',
+    '"goldChoice","support-30002-event-20","21"',
+    '"goldChoice","announced-test-hei","800031"',
+    '"setting","character","900101","サンプルウマ"',
+    '"support","30001","slot1","テスト甲"',
+    '"support","30002","slot2","テスト乙"',
+    '"support","30003","slot3","テスト丙"',
+    '"skill","800011","1:2:","テスト金ア","テスト甲 [試験服]","2","126"',
+    '"skill","800012","0:1:","テスト金イ","テスト甲 [試験服]","1","144"',
+    '"skill","800015","1:2:","テスト金オ","テスト甲 [試験服]","2","140"',
+    '"skill","800021","1:2:","テスト金カ","テスト乙 [試験服]","2","126"',
+    '"skill","800031","0:2:","テスト金サ","","2","126"',
+    '"skill","800032","0:1:","テスト金シ","テスト丙 [試験服]","1","144"',
+]) + "\n"
+
+SAMPLE_GOLD_ALT = "﻿" + "\n".join([
+    '"kind","id","value","name","source","hintLevel","requiredSp"',
+    '"setting","knowledge","kiremono"',
+    '"goldChoice","support-30001-event-10","12"',
+    '"goldChoice","support-30002-event-20","22"',
+    '"goldChoice","announced-test-hei","800032"',
+    '"setting","character","900101","サンプルウマ"',
+    '"support","30001","slot1","テスト甲"',
+    '"support","30002","slot2","テスト乙"',
+    '"support","30003","slot3","テスト丙"',
+    '"skill","800011","0:1:","テスト金ア","テスト甲 [試験服]","1","144"',
+    '"skill","800012","1:2:","テスト金イ","テスト甲 [試験服]","2","126"',
+    '"skill","800015","1:2:","テスト金オ","テスト甲 [試験服]","2","140"',
+    '"skill","800021","0:1:","テスト金カ","テスト乙 [試験服]","1","144"',
+    '"skill","800022","0:2:","テスト金キ","","2","140"',
+    '"skill","800023","0:5:","テスト白ク","","5","90"',
+    '"skill","800031","0:2:","テスト金サ","","2","126"',
+    '"skill","800032","1:2:","テスト金シ","テスト丙 [試験服]","2","126"',
+]) + "\n"
+
+GOLD_SKILLS = [
+    {"id": "800011", "name": "テスト金ア", "rarity": "rare"},
+    {"id": "800012", "name": "テスト金イ", "rarity": "rare"},
+    {"id": "800015", "name": "テスト金オ", "rarity": "rare"},
+    {"id": "800021", "name": "テスト金カ", "rarity": "rare"},
+    {"id": "800022", "name": "テスト金キ", "rarity": "rare"},
+    {"id": "800023", "name": "テスト白ク", "rarity": "normal"},
+    {"id": "800031", "name": "テスト金サ", "rarity": "rare"},
+    {"id": "800032", "name": "テスト金シ", "rarity": "rare"},
+]
+
+
+def _options(report, group):
+    """グループの選択肢 → 選んだ金の名前の並び。"""
+    g = next(x for x in report["groups"] if x["group"] == group)
+    return dict((o["value"], [r["name"] for r in o["golds"]]) for o in g["options"]), g
+
+
+class GoldChoiceTest(unittest.TestCase):
+    """選択式の金: 金の選択だけを替えた CSV（--alt）との差から、選択肢ごとの選んだ金を推定する（2026-12-19）。"""
+
+    def setUp(self):
+        self.main = uma_checker_csv.apply_skill_names(uma_checker_csv.parse_text(SAMPLE_GOLD_MAIN), GOLD_SKILLS)
+        self.alt = uma_checker_csv.apply_skill_names(uma_checker_csv.parse_text(SAMPLE_GOLD_ALT), GOLD_SKILLS)
+        self.report = uma_checker_csv.gold_choice_report(self.main, [("alt.csv", self.alt)])
+
+    def test_event_choice_value_is_inferred_from_diff(self):
+        # 値がイベントの選択肢の ID でも、グループの名前のサポカと CSV の差から選んだ金が分かる
+        opts, g = _options(self.report, "support-30001-event-10")
+        self.assertEqual(g["card"], "テスト甲")
+        self.assertEqual(opts, {"11": ["テスト金ア"], "12": ["テスト金イ"]})
+        self.assertTrue(g["confirmed"])
+        basis = g["options"][0]["golds"][0]["basis"]
+        self.assertIn("推定", basis)
+
+    def test_gold_taken_in_every_csv_is_not_an_option(self):
+        _opts, g = _options(self.report, "support-30001-event-10")
+        self.assertEqual([s["name"] for s in g["always_golds"]], ["テスト金オ"])
+        self.assertEqual(g["same_source_golds"], [])
+
+    def test_empty_source_row_goes_to_the_only_open_group(self):
+        # 替えた CSV にだけ出た出どころが空の金は、その CSV で選んだ金が決まらないグループが1つならそこへ（推定）。白は入れない
+        opts, g = _options(self.report, "support-30002-event-20")
+        self.assertEqual(opts, {"21": ["テスト金カ"], "22": ["テスト金キ"]})
+        self.assertIn("出どころが空", g["options"][1]["golds"][0]["basis"])
+        self.assertEqual(self.report["unassigned"], [])
+
+    def test_value_row_without_source_warns_to_measure_by_name(self):
+        opts, g = _options(self.report, "announced-test-hei")
+        self.assertEqual(g["card"], "テスト丙")
+        self.assertEqual(opts, {"800031": ["テスト金サ"], "800032": ["テスト金シ"]})
+        warn = [w for w in self.report["warnings"] if "テスト金サ" in w]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("候補として扱っていない", warn[0])
+        self.assertIn("名前を挙げて測り", warn[0])
+
+    def test_differences_include_rows_without_source(self):
+        diff = self.report["alt_files"][0]["differences"]
+        self.assertEqual(sorted(s["skill_id"] for s in diff["only_alt"]), ["800022", "800023"])
+        self.assertIn("800011", [c["skill_id"] for c in diff["changed"]])
+        text = uma_checker_csv.render_gold_choice_markdown(self.report)
+        self.assertIn("替えた CSV にだけある: テスト白ク", text)
+        self.assertIn(uma_checker_csv.EMPTY_SOURCE_NOTE, text)
+        self.assertIn("| support-30001-event-10 | テスト甲 | 12 | テスト金イ | 800012 | ○ | 2 | 126 |", text)
+
+    def test_without_alt_guesses_from_hint_and_is_unconfirmed(self):
+        report = uma_checker_csv.gold_choice_report(self.main)
+        opts, g = _options(report, "support-30001-event-10")
+        self.assertFalse(g["confirmed"])
+        # CSV が1つだと、選択と関係ない金（金オ）と見分けられないので、どちらも推定に出る
+        self.assertIn("テスト金ア", opts["11"])
+        opts, g = _options(report, "support-30002-event-20")
+        self.assertEqual(opts, {"21": []})
+        self.assertEqual([s["name"] for s in g["same_source_golds"]], ["テスト金カ"])
+        self.assertIn("--alt", uma_checker_csv.render_gold_choice_markdown(report))
+
+    def test_alt_with_other_deck_warns(self):
+        other = SAMPLE_GOLD_ALT.replace('"30003","slot3"', '"30009","slot3"')
+        report = uma_checker_csv.gold_choice_report(self.main, [("other.csv", uma_checker_csv.parse_text(other))])
+        self.assertTrue(any("サポカが違います" in w for w in report["warnings"]))
 
 
 if __name__ == "__main__":

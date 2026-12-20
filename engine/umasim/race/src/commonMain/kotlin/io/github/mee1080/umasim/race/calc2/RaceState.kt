@@ -487,12 +487,17 @@ interface IRaceSetting {
     val virtualLeader: UmaStatus
     // 【派生版で追加】スキルの発動位置・区間を決める分位（0〜1）。null なら upstream どおり乱数で決める
     val activationRate: Double?
+    // 【派生版で追加】スキルごとの発動位置の分位（スキルの id → 0〜1）。載っているスキルは activationRate より優先する（2026-12-19）。
+    // 載っていないスキルは activationRate、それも null ならそのスキル用の乱数で決める。null なら使わない（upstream どおり）
+    val activationRates: Map<String, Double>?
     // 【派生版で追加】true なら持久力を減らさない（スキルの強さを体力切れと切り離して測るため）
     val noHpConsumption: Boolean
     // 【派生版で追加】掛かりの指定。null なら upstream どおり賢さの抽選で決める
     val fixedTemptation: FixedTemptation?
     // 【派生版で追加】中盤のどこかで、まとめて減る持久力（最大値に対する %）。0 なら upstream どおり
     val staminaDrainPercent: Double
+    // 【派生版で追加】相手のデバフ1発ごとの当たる確率（%。種類 → 撃つ相手の賢さでの発動率）。null なら upstream どおり全部当たる（2026-12-19）
+    val debuffActivateRates: Map<DebuffType, Double>?
 
     /** 【派生版で追加】体力が足りないときのスパートの候補から、スパートしない速度（v3）より遅いものを外すか。false なら元と同じ */
     val dropSlowSpurtCandidates: Boolean
@@ -538,12 +543,18 @@ data class RaceSetting(
     // 【派生版で追加】スキルの発動位置・区間を決める分位（0〜1）。null なら upstream どおり。
     // 値があるときは乱数の出どころも用途ごとに分ける（RaceRandom.split）
     override val activationRate: Double? = null,
+    // 【派生版で追加】スキルごとの発動位置の分位（スキルの id → 0〜1）。スキルどうしの発動位置を独立に分けて回すため（2026-12-19）。
+    // 値があるときも乱数の出どころを用途ごとに分ける。既定の null は upstream どおり
+    override val activationRates: Map<String, Double>? = null,
     // 【派生版で追加】true なら持久力を減らさない。既定の false は upstream どおり
     override val noHpConsumption: Boolean = false,
     // 【派生版で追加】掛かりの長さと始まり方の指定。既定の null は upstream どおり
     override val fixedTemptation: FixedTemptation? = null,
     // 【派生版で追加】相手のスタミナデバフの合計の想定（%）。既定の 0 は upstream どおりで、乱数も引かない
     override val staminaDrainPercent: Double = 0.0,
+    // 【派生版で追加】相手のデバフ1発ごとの当たる確率（%）。載っている種類は1発ずつ専用の乱数（"debuffActivate"）で当たるかを決める（2026-12-19）。
+    // 載っていない種類と、既定の null は upstream どおり全部当たり、乱数も引かない
+    override val debuffActivateRates: Map<DebuffType, Double>? = null,
     // 【派生版で追加】スパートの候補から v3 より遅いものを外すか（false なら元と同じ）
     override val dropSlowSpurtCandidates: Boolean = false,
     // 【派生版で追加】true なら、発動位置は乱数のまま、乱数の出どころだけを用途ごとに分ける（RaceRandom.split）。
@@ -924,6 +935,11 @@ class RaceSimulationState(
     val debuffTriggers: MutableList<Pair<Double, DebuffType>> = mutableListOf(),
     // 【派生版で追加】staminaDrainPercent で持久力が減る位置。null なら減らない（減ったあとも null に戻す）
     var staminaDrainPosition: Double? = null,
+    // 【派生版で追加】持久力の使い方の記録（2026-12-19。check_stamina の実効HP・要るHP 用）。記録するだけで、レースの動きと乱数は変えない。
+    // 走り・位置取り調整・リード確保で使おうとした持久力の合計（noHpConsumption で実際には減らないときも足す）
+    var runSpConsumed: Double = 0.0,
+    // 相手のデバフ（種類ごとのデバフ・staminaDrainPercent）で使おうとした持久力の合計（同じく noHpConsumption でも足す）
+    var debuffSpConsumed: Double = 0.0,
 
     var positionKeepState: PositionKeepState = PositionKeepState.NONE,
     var positionKeepNextFrame: Int = framePerSecond * 2,

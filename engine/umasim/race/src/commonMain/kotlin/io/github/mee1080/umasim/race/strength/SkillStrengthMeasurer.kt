@@ -52,7 +52,17 @@ import kotlin.time.TimeSource
  *   - 対照とスキルありは同じ種の Random で走らせて差をとる（ペア比較）。activationRate を入れるので
  *     乱数は用途ごとに分かれ（RaceRandom.split）、スキルを足しても他の用途の乱数の並びがずれない。
  *   - 発動位置が乱数で決まるスキル（対照に含まれる場合も）は、分位 q=(i+0.5)/Q（i=0..Q-1）ごとに走らせる。
- *     位置が決まっているスキルは q=0.5 で、1組あたり fixed_position_runs 回（既定 1）だけ。
+ *     位置が決まっているスキルは、1組あたり fixed_position_runs 回（【派生版で変更】2026-12-19: 既定 1 → 100）。
+ *   - 【派生版で変更】2026-12-19: 分位はスキルごとに独立に割り当てる（quantile_mode=INDEPENDENT、既定）。
+ *     測るスキルは i 回目に分位 (i+0.5)/Q。対照のスキル k は、組 s とスキルの id から決まる 0..Q-1 の並べ替え π_{s,k} で
+ *     (π_{s,k}(i)+0.5)/Q（ラテン超方格: どのスキルも Q 通りを1回ずつ通るが、スキルどうしの発動位置に相関がない）。
+ *     対照だけのレースとスキルありのレースで、対照のスキルの分位は同じ（並べ替えは対照のスキルの id だけで決まる）。
+ *     SHARED にすると前と同じく、1回のレースの全スキルに同じ分位 (i+0.5)/Q がかかる。
+ *   - 【派生版で変更】2026-12-19: スキル発動の調整の既定は NONE（ゲームどおり）。賢さの発動判定（max(100−9000/賢さ, 20)%）・random_lot・
+ *     区間ごとの速度の乱数・掛かり・出遅れ・下り坂モード・スパート候補の判定を毎レース引く。どれも用途ごと・スキルごとの乱数
+ *     （"skill:<id>"・"section"・"temptation"・"startDelay"・"downSlope"・"spurt" など）で引くので、同じ種なら対照とスキルありで
+ *     同じ値になり、測るスキルを足してもほかの用途の乱数の並びはずれない（レースの途中で状態が分かれた後に引く分は、分かれた状態で引く）。
+ *     ALL を指定すると前と同じく全部止める（発動率 100%・random_lot は必ず満たす・区間の速度は中央値）。
  *   - 止められない乱数（ゲート・追い比べ・位置取り調整・リード確保・近似条件など）は、種の組 s=0..S-1 で平均する。
  *     組 s・分位 i の種は mixSeed(mixSeed(seed, s), i)（位置が決まっているスキルの j 回目は i=-1-j）。分位ごとに種も変えるので、
  *     組の平均には Q 回分の乱数が入る。
@@ -60,6 +70,12 @@ import kotlin.time.TimeSource
  *     （"debuff"・"staminaDrain"）で決まるので、同じ種なら両方で同じ位置になり、ほかの用途の乱数の並びもずれない（check_stamina と同じ考え方）。
  *   - 平均 = 組ごとの平均（分位で平均、発動しなかった分位は差 0 のまま入れる）の平均。
  *     CI95 = t(0.975, S-1) × 組ごとの平均の標準偏差 / √S。S=1 では出さない。
+ *   - 【派生版で追加】2026-12-19: 適性・ステータスの比べ（target_aptitudes・target_statuses）。
+ *     短縮秒数 = 今の想定の uma のゴールタイム − uma の1つだけ（適性かステータス）を変えたゴールタイム。対照のスキルは両方で持つ。
+ *     位置が決まっているスキルと同じ扱いで、対照のレースを使い回し、同じ組・同じ回・同じ種で走らせる（対照に位置が乱数のスキルがあれば
+ *     Q 個の分位の回で、対照のスキルの分位は対照と同じ並べ替え。無ければ fixed_position_runs 回）。平均と CI95 はスキルと同じ式。
+ *     変えるのは入力の uma の値（画面に出るステータス・適性）。やる気・1200 超えの半減・コースの補正・緑スキルの加算・適性の補正は
+ *     エンジンの今の計算がそのまま通る。
  */
 
 /** 1つのスキルの測定結果 */
@@ -86,6 +102,28 @@ data class SkillStrengthResult(
     val meanIfActivated: Double?,
 )
 
+/**
+ * 【派生版で追加】適性・ステータスを1つだけ変えた比べの測定結果（2026-12-19）。
+ * 項目の意味はスキルの SkillStrengthResult と同じ（発動率は無い）。
+ * 短縮秒数 = 今の想定のゴールタイム − その1つだけ変えたゴールタイム（正ほど速くなる）
+ */
+data class VariantStrengthResult(
+    val variant: UmaVariant,
+    // 回した分位の数（対照に位置が乱数のスキルがあれば Q、無ければ 1）
+    val quantiles: Int,
+    // 1組で走らせた回数（分位で回すなら Q、回さないなら fixed_position_runs）
+    val runsPerSeed: Int,
+    val seeds: Int,
+    // ペアの数（= runsPerSeed × seeds）
+    val pairs: Int,
+    // 平均の短縮秒数
+    val meanSeconds: Double,
+    // 組ごとの平均の標準偏差
+    val seedSd: Double?,
+    // CI95 の半幅
+    val ci95Half: Double?,
+)
+
 /** 見込み */
 data class MeasureEstimate(
     val targets: Int,
@@ -93,8 +131,13 @@ data class MeasureEstimate(
     val fixedTargets: Int,
     val controlRaces: Int,
     val targetRaces: Int,
+    // 【派生版で追加】適性・ステータスの比べの数（2026-12-19。既定 0 なら前と同じ）
+    val variantTargets: Int = 0,
+    // 【派生版で追加】適性・ステータスの比べのレース数（targetRaces とは別に数える）
+    val variantRaces: Int = 0,
 ) {
-    val totalRaces get() = controlRaces + targetRaces
+    // 【派生版で変更】適性・ステータスの比べのレースも足す（無ければ前と同じ）
+    val totalRaces get() = controlRaces + targetRaces + variantRaces
 }
 
 /** 測定全体の結果 */
@@ -104,6 +147,8 @@ data class MeasureOutcome(
     val results: List<SkillStrengthResult>,
     val elapsedMs: Long,
     val threads: Int,
+    // 【派生版で追加】適性・ステータスの比べの結果（2026-12-19。入力の順。頼まなければ空）
+    val variantResults: List<VariantStrengthResult> = emptyList(),
 )
 
 /** 1レースの結果（ゴールタイムと、測るスキルが発動したか） */
@@ -114,11 +159,22 @@ fun estimateMeasure(spec: MeasureSpec): MeasureEstimate {
     val randomTargets = spec.targets.count { spec.usesQuantiles(it) }
     val fixedTargets = spec.targets.size - randomTargets
     // 対照は「分位を回す組」と「q=0.5 の組」で別に走らせる（スキルありとは別に1回ずつ、全対象で使い回す）
-    val controlRaces = (if (randomTargets > 0) spec.seeds * spec.quantiles else 0) +
-            (if (fixedTargets > 0) spec.seeds * spec.fixedRuns else 0)
+    // 【派生版で変更】2026-12-19: 適性・ステータスの比べも同じ対照を使い回す（どちらの組を使うかは variantUsesQuantiles）
+    val controlRaces = (if (spec.needRandomGrid(randomTargets)) spec.seeds * spec.quantiles else 0) +
+            (if (spec.needFixedGrid(fixedTargets)) spec.seeds * spec.fixedRuns else 0)
     val targetRaces = spec.targets.sumOf { spec.runsPerSeed(it) * spec.seeds }
-    return MeasureEstimate(spec.targets.size, randomTargets, fixedTargets, controlRaces, targetRaces)
+    // 【派生版で追加】適性・ステータスの比べのレース数（比べごとに S × 1組の回数）
+    val variantRaces = spec.variants.size * spec.variantRunsPerSeed * spec.seeds
+    return MeasureEstimate(spec.targets.size, randomTargets, fixedTargets, controlRaces, targetRaces, spec.variants.size, variantRaces)
 }
+
+/** 【派生版で追加】対照の「分位の組」を走らせるか（位置が乱数で決まる対象か、分位で回す適性・ステータスの比べがあるとき） */
+private fun MeasureSpec.needRandomGrid(randomTargets: Int): Boolean =
+    randomTargets > 0 || (variants.isNotEmpty() && variantUsesQuantiles)
+
+/** 【派生版で追加】対照の「位置が決まっている組」を走らせるか（位置が決まっている対象か、分位で回さない適性・ステータスの比べがあるとき） */
+private fun MeasureSpec.needFixedGrid(fixedTargets: Int): Boolean =
+    fixedTargets > 0 || (variants.isNotEmpty() && !variantUsesQuantiles)
 
 /** 組 s・分位 i の種（i<0 は位置が決まっているスキル用の q=0.5 の -1-i 回目） */
 fun pairSeed(baseSeed: Long, seedIndex: Int, quantileIndex: Int): Long {
@@ -130,9 +186,67 @@ fun quantileValue(quantileIndex: Int, quantiles: Int): Double {
     return if (quantileIndex < 0) 0.5 else (quantileIndex + 0.5) / quantiles
 }
 
-/** 1レース走らせる */
-private fun runRace(spec: MeasureSpec, setting: RaceSetting, seed: Long, quantile: Double, targetId: String?): RaceOutcome {
-    val (result, state) = RaceCalculator(spec.system, Random(seed)).simulate(setting.copy(activationRate = quantile))
+/** 【派生版で追加】組 s の分位の並べ替えの種（pairSeed とは別の系統にするため文字列で混ぜる） */
+internal fun permutationKey(baseSeed: Long, seedIndex: Int): Long {
+    return RaceRandom.mixSeed(RaceRandom.mixSeed(baseSeed, seedIndex.toLong()), "quantilePermutation")
+}
+
+/**
+ * 【派生版で追加】0..count-1 をスキル [skillId] 用に並べ替えたときの [index] 番目（ラテン超方格の1列）。
+ * 並べ替えは種 [key] とスキルの id だけで決まる（Fisher-Yates）。同じ key の中では、どのスキルも 0..count-1 を1回ずつ通り、
+ * スキルどうしの並べ替えは別の乱数なので相関がない。毎回作り直す（count=100 で数百回の計算。1レースの計算よりずっと軽い）
+ */
+internal fun permutedQuantileIndex(key: Long, skillId: String, index: Int, count: Int): Int {
+    val order = IntArray(count) { it }
+    val random = Random(RaceRandom.mixSeed(key, "perm:$skillId"))
+    for (k in count - 1 downTo 1) {
+        val j = random.nextInt(k + 1)
+        val t = order[k]
+        order[k] = order[j]
+        order[j] = t
+    }
+    return order[index]
+}
+
+/**
+ * 【派生版で追加】組 [seedIndex]・回 [quantileIndex] のレースの設定（発動位置の分位を入れる）。対照とスキルありの両方で使う。
+ * - SHARED: 前と同じく、全スキルに分位 quantileValue(quantileIndex, count)（activationRate）。
+ * - INDEPENDENT: 測るスキル [target]（位置が乱数で決まるときだけ）に quantileValue(quantileIndex, count)、
+ *   対照の位置が乱数のスキルには、スキルごとに並べ替えた分位（activationRates）。quantileIndex<0（位置が決まっているスキルの回）では
+ *   対照に位置が乱数のスキルは無いので、分位は入れない。ペースメーカーのスキルの位置はペースメーカー用の乱数で決まる（対照とスキルありで同じ）。
+ * [count]・[key] は skill_activation_positions のポジションキープなしの対照（組ごとに1回）で変える。
+ */
+internal fun MeasureSpec.settingForRun(
+    base: RaceSetting,
+    seedIndex: Int,
+    quantileIndex: Int,
+    target: SkillData?,
+    count: Int = quantiles,
+    key: Long = permutationKey(baseSeed, seedIndex),
+): RaceSetting {
+    if (quantileMode == QuantileMode.SHARED) return base.copy(activationRate = quantileValue(quantileIndex, count))
+    val rates = HashMap<String, Double>()
+    if (quantileIndex >= 0) {
+        // 対照のスキル: スキルごとに並べ替えた分位
+        controlRandomSkillIds.forEach { id ->
+            rates[id] = (permutedQuantileIndex(key, id, quantileIndex, count) + 0.5) / count
+        }
+        // 測るスキル: i 回目は (i+0.5)/count（層化）
+        if (target != null && target.hasRandomPosition()) rates[target.id] = quantileValue(quantileIndex, count)
+    }
+    // activationRate は入れない（載っていないスキルはそのスキル用の乱数）。乱数は用途ごとに分ける
+    return base.copy(activationRate = null, activationRates = rates, splitRandom = true)
+}
+
+/** 1レース走らせる（【派生版で変更】2026-12-19: 分位の入れ方を settingForRun にまとめた） */
+private fun runRace(spec: MeasureSpec, base: RaceSetting, seedIndex: Int, quantileIndex: Int, target: SkillData?): RaceOutcome {
+    val setting = spec.settingForRun(base, seedIndex, quantileIndex, target)
+    return runRaceWithSeed(spec, setting, pairSeed(spec.baseSeed, seedIndex, quantileIndex), target?.id)
+}
+
+/** 【派生版で追加】種を直に指定して1レース走らせる（設定の分位はできているもの） */
+private fun runRaceWithSeed(spec: MeasureSpec, setting: RaceSetting, seed: Long, targetId: String?): RaceOutcome {
+    val (result, state) = RaceCalculator(spec.system, Random(seed)).simulate(setting)
     return RaceOutcome(result.raceTimeWithoutRunUp, targetId != null && state.triggered(targetId))
 }
 
@@ -178,8 +292,9 @@ suspend fun measureSkillStrength(
         }
     }
 
-    val needRandomGrid = estimate.randomTargets > 0
-    val needFixedGrid = estimate.fixedTargets > 0
+    // 【派生版で変更】2026-12-19: 適性・ステータスの比べがあるときも対照を走らせる（estimateMeasure と同じ判定）
+    val needRandomGrid = spec.needRandomGrid(estimate.randomTargets)
+    val needFixedGrid = spec.needFixedGrid(estimate.fixedTargets)
     // 対照のタイム: [s][i]（分位の組）と [s]（q=0.5 の組）
     val (controlGrid, controlFixed) = withContext(dispatcher) {
         coroutineScope {
@@ -187,7 +302,7 @@ suspend fun measureSkillStrength(
                 (0 until seeds).map { s ->
                     async {
                         DoubleArray(quantiles) { i ->
-                            runRace(spec, controlSetting, pairSeed(spec.baseSeed, s, i), quantileValue(i, quantiles), null).time
+                            runRace(spec, controlSetting, s, i, null).time
                         }.also { report(quantiles) }
                     }
                 }.awaitAll()
@@ -196,7 +311,7 @@ suspend fun measureSkillStrength(
                 (0 until seeds).map { s ->
                     async {
                         DoubleArray(spec.fixedRuns) { j ->
-                            runRace(spec, controlSetting, pairSeed(spec.baseSeed, s, -1 - j), 0.5, null).time
+                            runRace(spec, controlSetting, s, -1 - j, null).time
                         }.also { report(spec.fixedRuns) }
                     }
                 }.awaitAll()
@@ -219,10 +334,8 @@ suspend fun measureSkillStrength(
                             val activated = BooleanArray(runs)
                             for (i in 0 until runs) {
                                 val quantileIndex = if (useQuantiles) i else -1 - i
-                                val outcome = runRace(
-                                    spec, setting, pairSeed(spec.baseSeed, s, quantileIndex),
-                                    quantileValue(quantileIndex, quantiles), target.id,
-                                )
+                                // 【派生版で変更】分位は settingForRun で入れる（対照のレースと同じ組・同じ回なら、対照のスキルの分位も同じ）
+                                val outcome = runRace(spec, setting, s, quantileIndex, target)
                                 val controlTime = if (useQuantiles) controlGrid[s][i] else controlFixed[s][i]
                                 diffs[i] = controlTime - outcome.time
                                 activated[i] = outcome.activated
@@ -236,12 +349,69 @@ suspend fun measureSkillStrength(
             }.awaitAll()
         }
     }
+
+    // 【派生版で追加】適性・ステータスの比べ（2026-12-19）。
+    // 対照のレース（上の controlGrid / controlFixed）と、uma の1つだけを変えたレースを、同じ組 s・同じ回 i・同じ種で走らせる。
+    // 持つスキルは対照のスキルだけ（測るスキルは無し）なので、settingForRun の分位は対照と同じ（位置が乱数の対照のスキルは並べ替えた分位のまま）。
+    // 乱数は用途ごと・スキルごとのキーで引くので、一様乱数の値は対照と同じ。ステータス・適性が変わって閾値（賢さの発動率・掛かりの確率・
+    // 区間の速度の乱数の上限など）が変わるのは本物の効果としてそのまま入る
+    val variantResults = withContext(dispatcher) {
+        coroutineScope {
+            spec.variants.map { variant ->
+                async {
+                    val useQuantiles = spec.variantUsesQuantiles
+                    val runs = spec.variantRunsPerSeed
+                    // 変えるのは走者の能力だけ（対照のスキル・デバフ・ポジションキープなどは対照と同じ）
+                    val setting = spec.baseSetting(spec.controlSkills, variant.apply(spec.uma))
+                    // 組ごとに並列に回す
+                    val perSeed = (0 until seeds).map { s ->
+                        async {
+                            val diffs = DoubleArray(runs)
+                            for (i in 0 until runs) {
+                                val quantileIndex = if (useQuantiles) i else -1 - i
+                                // 測るスキルは無い（target = null）。対照と同じ種・同じ分位
+                                val outcome = runRace(spec, setting, s, quantileIndex, null)
+                                val controlTime = if (useQuantiles) controlGrid[s][i] else controlFixed[s][i]
+                                diffs[i] = controlTime - outcome.time
+                            }
+                            report(runs)
+                            diffs
+                        }
+                    }.awaitAll()
+                    aggregateVariant(variant, spec.variantQuantileCount, runs, perSeed)
+                }
+            }.awaitAll()
+        }
+    }
     return MeasureOutcome(
         spec = spec,
         estimate = estimate,
         results = results.sortedByDescending { it.meanSeconds },
         elapsedMs = start.elapsedNow().inWholeMilliseconds,
         threads = threads,
+        // 【派生版で追加】適性・ステータスの比べは入力の順のまま
+        variantResults = variantResults,
+    )
+}
+
+/** 【派生版で追加】適性・ステータスの比べの組ごとの差から集計する（スキルの aggregate と同じ式。発動率は無い） */
+private fun aggregateVariant(variant: UmaVariant, q: Int, runs: Int, perSeed: List<DoubleArray>): VariantStrengthResult {
+    // 組ごとの平均
+    val seedMeans = perSeed.map { it.average() }
+    val s = seedMeans.size
+    val mean = seedMeans.average()
+    // 組ごとの平均の標準偏差と CI95 の半幅（S=1 では出さない）
+    val sd = if (s >= 2) sqrt(seedMeans.sumOf { (it - mean) * (it - mean) } / (s - 1)) else null
+    val ci = sd?.let { tQuantile975(s - 1) * it / sqrt(s.toDouble()) }
+    return VariantStrengthResult(
+        variant = variant,
+        quantiles = q,
+        runsPerSeed = runs,
+        seeds = s,
+        pairs = runs * s,
+        meanSeconds = mean,
+        seedSd = sd,
+        ci95Half = ci,
     )
 }
 
@@ -292,6 +462,17 @@ fun MeasureSpec.conditionsJson(threads: Int): JsonObject = buildJsonObject {
     put("uma", umaJson(uma, emptyList()))
     putJsonArray("control_skills") { controlSkills.forEach { add(skillRefJson(it)) } }
     put("targets", if (targetsSpecified) "指定" else "その脚質・コースで発動しうる全スキル（upstream の compose と同じ絞り込み）")
+    // 【派生版で追加】適性・ステータスの比べ（2026-12-19）。頼んだときだけ書く（頼まなければ出力は前と同じ）
+    variants.filterIsInstance<UmaVariant.Aptitude>().takeIf { it.isNotEmpty() }?.let { list ->
+        putJsonArray("target_aptitudes") {
+            list.forEach { v -> add(buildJsonObject { put("kind", v.key); put("from", v.from.name); put("to", v.to.name) }) }
+        }
+    }
+    variants.filterIsInstance<UmaVariant.Status>().takeIf { it.isNotEmpty() }?.let { list ->
+        putJsonArray("target_statuses") {
+            list.forEach { v -> add(buildJsonObject { put("stat", v.key); put("from", v.from); put("delta", v.delta) }) }
+        }
+    }
     put("quantiles", quantiles)
     put("seeds", seeds)
     put("fixed_position_runs", fixedRuns)
@@ -301,6 +482,8 @@ fun MeasureSpec.conditionsJson(threads: Int): JsonObject = buildJsonObject {
     if (debuffs.isNotEmpty()) putJsonObject("debuffs") { debuffs.forEach { (type, count) -> put(type.label, count) } }
     if (debuffPercent > 0.0) putJsonArray("debuff_percents") { add(debuffPercent) }
     put("skill_activate_adjustment", skillActivateAdjustment.name)
+    // 【派生版で追加】発動位置の分位の割り当て方（2026-12-19）
+    put("quantile_mode", quantileMode.name)
     // 【派生版で追加】スパートの選び方（元の不具合を外したか。check_stamina と同じ形）。省略時は false＝外している
     put("original_spurt_choice", originalSpurtChoice)
     putJsonObject("position_keep") {
@@ -364,6 +547,11 @@ fun MeasureEstimate.toJson(msPerRace: Double?, threads: Int): JsonObject = build
     put("fixed_position_targets", fixedTargets)
     put("control_races", controlRaces)
     put("target_races", targetRaces)
+    // 【派生版で追加】適性・ステータスの比べ（2026-12-19）。頼んだときだけ書く
+    if (variantTargets > 0) {
+        put("aptitude_status_targets", variantTargets)
+        put("aptitude_status_races", variantRaces)
+    }
     put("total_races", totalRaces)
     if (msPerRace != null) {
         put("ms_per_race_sample", msPerRace)
@@ -377,9 +565,18 @@ fun MeasureOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
     put("format", RESULT_FORMAT)
     put(
         "definition",
+        // 【派生版で変更】2026-12-19: 既定の測り方（発動判定あり・分位はスキルごとに独立）に合わせて書き直した
         "短縮秒数 = 対照のスキルだけのゴールタイム − 対照＋測るスキルのゴールタイム（秒、正ほど強い）。単騎・同じ種でのペア比較。" +
-                "位置が乱数で決まるスキルは分位 (i+0.5)/Q で回し、発動しなかった分位は 0 として平均。位置が決まっているスキルは q=0.5 で1組 fixed_position_runs 回。" +
-                "CI95 は種の組 S 個の平均から t 分布で出す。"
+                "skill_activate_adjustment が NONE なら、賢さの発動判定（発動しなかったレースは差 0）・区間の速度の乱数・掛かりなどを毎レース引く。" +
+                "位置が乱数で決まるスキルは分位 (i+0.5)/Q で回し（quantile_mode が INDEPENDENT なら、対照のスキルの分位はスキルごとに並べ替えて独立にする）、" +
+                "発動しなかったレースは 0 として平均。位置が決まっているスキルは1組 fixed_position_runs 回。" +
+                "CI95 は種の組 S 個の平均から t 分布で出す。" +
+                // 【派生版で追加】適性・ステータスの比べを頼んだときだけ足す（頼まなければ前と同じ文）
+                (if (spec.variants.isEmpty()) "" else
+                    "aptitude_status_results の短縮秒数 = 今の想定の uma のゴールタイム − uma の適性かステータスを1つだけ変えたゴールタイム" +
+                            "（対照のスキルは両方で持つ。位置が決まっているスキルと同じ回し方・同じ種のペア比較）。" +
+                            "変えたのは入力の uma の値（画面に出るステータス・適性）で、やる気・1200 を超えた分の半減・コースの補正・" +
+                            "緑スキルの加算・適性の補正はエンジンの今の計算のまま。")
     )
     put("conditions", spec.conditionsJson(threads))
     putJsonObject("data") {
@@ -414,6 +611,10 @@ fun MeasureOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
                 r.meanIfActivated?.let { put("mean_seconds_if_activated", it) }
             })
         }
+    })
+    // 【派生版で追加】適性・ステータスの比べの結果（2026-12-19）。頼んだときだけ書く。項目の名前はスキルの results とそろえた
+    if (variantResults.isNotEmpty()) put("aptitude_status_results", buildJsonArray {
+        variantResults.forEach { r -> add(r.toJson()) }
     })
     put("skipped", buildJsonArray {
         spec.skipped.forEach { (skill, reason) ->
@@ -452,16 +653,78 @@ fun MeasureOutcome.toCsv(): String = buildString {
     }
 }
 
+/** 【派生版で追加】適性・ステータスの比べの1件の JSON（2026-12-19。項目の名前はスキルの results とそろえた） */
+internal fun VariantStrengthResult.toJson(): JsonObject = buildJsonObject {
+    put("kind", variant.kind)
+    put("target", variant.key)
+    put("name", variant.label)
+    // 今の想定と変えた後の値（適性は S〜G、ステータスは数）
+    when (val v = variant) {
+        is UmaVariant.Aptitude -> {
+            put("from", v.from.name)
+            put("to", v.to.name)
+        }
+        is UmaVariant.Status -> {
+            put("from", v.from)
+            put("to", v.to)
+            put("delta", v.delta)
+        }
+    }
+    put("quantiles", quantiles)
+    put("runs_per_seed", runsPerSeed)
+    put("seeds", seeds)
+    put("n", pairs)
+    put("mean_seconds", meanSeconds)
+    ci95Half?.let {
+        put("ci95_half", it)
+        put("ci95_low", meanSeconds - it)
+        put("ci95_high", meanSeconds + it)
+    }
+    seedSd?.let { put("seed_sd", it) }
+}
+
+/** 【派生版で追加】適性・ステータスの比べの表（CSV、UTF-8・ヘッダーつき。2026-12-19） */
+fun MeasureOutcome.toVariantCsv(): String = buildString {
+    appendLine("kind,target,name,from,to,delta,quantiles,runs_per_seed,seeds,n,mean_seconds,ci95_half,ci95_low,ci95_high,seed_sd")
+    variantResults.forEach { r ->
+        // 今の想定・変えた後・伸ばす量（適性では伸ばす量は空）
+        val (from, to, delta) = when (val v = r.variant) {
+            is UmaVariant.Aptitude -> Triple(v.from.name, v.to.name, "")
+            is UmaVariant.Status -> Triple(v.from.toString(), v.to.toString(), v.delta.toString())
+        }
+        val cells = listOf(
+            r.variant.kind,
+            r.variant.key,
+            csvEscape(r.variant.label),
+            from,
+            to,
+            delta,
+            r.quantiles.toString(),
+            r.runsPerSeed.toString(),
+            r.seeds.toString(),
+            r.pairs.toString(),
+            r.meanSeconds.toString(),
+            r.ci95Half?.toString() ?: "",
+            r.ci95Half?.let { (r.meanSeconds - it).toString() } ?: "",
+            r.ci95Half?.let { (r.meanSeconds + it).toString() } ?: "",
+            r.seedSd?.toString() ?: "",
+        )
+        appendLine(cells.joinToString(","))
+    }
+}
+
 private fun csvEscape(text: String): String {
     return if (text.any { it == ',' || it == '"' || it == '\n' }) "\"" + text.replace("\"", "\"\"") + "\"" else text
 }
 
 /** 1レースにかかる時間の目安（ms）を [count] 回走らせて測る（見込みの時間を出すため） */
 fun sampleMsPerRace(spec: MeasureSpec, count: Int = 5): Double {
-    val setting = spec.baseSetting(spec.controlSkills + spec.targets.take(1))
+    val target = spec.targets.firstOrNull()
+    // 【派生版で変更】分位は本番と同じ入れ方（組 0・分位の真ん中）
+    val setting = spec.settingForRun(spec.baseSetting(spec.controlSkills + listOfNotNull(target)), 0, spec.quantiles / 2, target)
     // 1回目は JIT の暖機に回す
-    runRace(spec, setting, 0L, 0.5, null)
+    runRaceWithSeed(spec, setting, 0L, null)
     val mark = TimeSource.Monotonic.markNow()
-    repeat(count) { runRace(spec, setting, it + 1L, 0.5, null) }
+    repeat(count) { runRaceWithSeed(spec, setting, it + 1L, null) }
     return mark.elapsedNow().inWholeMicroseconds / 1000.0 / count
 }
