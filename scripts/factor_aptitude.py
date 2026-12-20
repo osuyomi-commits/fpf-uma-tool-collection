@@ -417,36 +417,56 @@ def race_rows(outcome, races, rules, slots, blocked_turns=()):
 
 
 # ---------------------------------------------------------------------------
-# 適性の価値（skill-strength の A→S の秒）
+# 適性の価値（skill-strength の S と A の差の秒）
 # ---------------------------------------------------------------------------
 
 def values_from_use_points(path):
-    """skill-strength の 使う点.json の aptitude[] から、カテゴリ → {"seconds", "current", "to"} を引く（to が S のものだけ）。"""
+    """skill-strength の 使う点.json の aptitude[] から、カテゴリ → {"seconds", "current", "to", "direction"} を引く。
+
+    S と A の差だけを拾う。direction は "up"（今の想定が S 未満で、S へ上げた秒）か "down"（今の想定が S で、A へ下げたときに
+    遅れる秒。距離は S が既定の想定なのでこちら）。どちらも seconds は正の値（S と A の差の秒）。
+    """
     data = _read_json(path)
     out = {}
     for item in data.get("aptitude") or []:
         match = re.search(r"[（(]([^）)]+)[）)]", item.get("name", ""))
         cat = category_of(match.group(1)) if match else None
-        if cat is None or str(item.get("to", "")).upper() != "S":
+        cur, to = str(item.get("current", "")).upper(), str(item.get("to", "")).upper()
+        if cat is None:
+            continue
+        if to == "S":
+            direction = "up"
+        elif cur == "S" and to == "A":
+            direction = "down"
+        else:
             continue
         sec = item.get("use", item.get("measured"))
         if sec is None:
             continue
-        out[cat] = {"seconds": float(sec), "current": item.get("current", ""), "to": "S"}
+        out[cat] = {"seconds": abs(float(sec)), "current": item.get("current", ""), "to": item.get("to", ""),
+                    "direction": direction}
     return out
 
 
 def s_values(outcome, values):
-    """カテゴリごとの「S になる確率 × A→S の秒」。values: カテゴリ → 秒か {"seconds", "current"}。"""
+    """カテゴリごとの「S になる確率 × S と A の差の秒」。values: カテゴリ → 秒か {"seconds", "current", "to", "direction"}。
+
+    S と A の差の秒は、A→S で縮む秒でも、S→A で遅れる秒でも同じ量として使う。direction が down のときは、
+    育成を終えたときに A で終わる確率 × その秒（S を取れなかったときの遅れの見込み。A 未満の分は測っていないので入らない）も出す。
+    """
     rows = []
     for cat in outcome["order"]:
         v = values.get(cat)
         if v is None:
             continue
+        d = v if isinstance(v, dict) else {}
         sec = v["seconds"] if isinstance(v, dict) else float(v)
-        cur = v.get("current", "") if isinstance(v, dict) else ""
         r = outcome["categories"][cat]
-        rows.append({"category": cat, "seconds": sec, "current": cur, "p_s": r["p_s"], "expected": r["p_s"] * sec})
+        row = {"category": cat, "seconds": sec, "current": d.get("current", ""), "to": d.get("to", ""),
+               "direction": d.get("direction", "up"), "p_s": r["p_s"], "expected": r["p_s"] * sec}
+        if row["direction"] == "down":
+            row["miss_loss"] = r["final"].get("A", 0.0) * sec
+        rows.append(row)
     return rows
 
 
@@ -497,12 +517,24 @@ def render_markdown(res, title="適性（因子で上がる分）", level="##"):
     out += ["", factor_plan.md_table(["カテゴリ", "初期", "赤の★合計", "★で上がった後", "継承1回の発動率（枠・種類★）",
                                       "S になる確率", "A 以上（赤に選べる）", "育成を終えたときの分布"], rows)]
     if res["values"]:
-        out += ["", "適性の価値（S になる確率 × skill-strength の A→S の秒）:", ""]
-        out.append(factor_plan.md_table(["カテゴリ", "A→S の秒", "測ったときの今の想定", "S になる確率", "見込み（秒）"],
-                                        [[v["category"], "%.3g" % v["seconds"], v["current"] or "—", _pct(v["p_s"]),
-                                          "%.3g" % v["expected"]] for v in res["values"]]))
+        down = any(v.get("direction") == "down" for v in res["values"])
+        out += ["", "適性の価値（S になる確率 × S と A の差の秒。skill-strength で測った A→S で縮む秒、または S→A で遅れる秒）:", ""]
+        heads = ["カテゴリ", "S と A の差（秒）", "測った向き", "S になる確率", "見込み（秒）"]
+        rows2 = []
+        for v in res["values"]:
+            how = "S → A（遅れる）" if v.get("direction") == "down" else (
+                "%s → %s" % (v["current"], v["to"] or "S") if v["current"] else "—")
+            row = [v["category"], "%.3g" % v["seconds"], how, _pct(v["p_s"]), "%.3g" % v["expected"]]
+            if down:
+                row.append("%.3g" % v["miss_loss"] if "miss_loss" in v else "—")
+            rows2.append(row)
+        if down:
+            heads.append("A で終わったときの遅れの見込み（秒）")
+        out.append(factor_plan.md_table(heads, rows2))
         out.append("")
-        out.append("A→S の秒は「今の想定」の等級から S に上げた差。S に届かないときの損（今の想定より下がる分）は入っていない。")
+        out.append("S と A の差だけを使う。A 未満になったときの損は測っていないので入っていない。"
+                   "距離は S が既定の想定なので S→A の遅れを測り、因子で S を取れなかったときの損として読む"
+                   "（見込みの大きい組ほど、その損を避けられる）。")
     if res["races"]:
         out += ["", "勝てるレース（勝つのに必要な適性: %s。設定は %s）:" % (
             "・".join("%s %s" % (c, res["rules"]["win_threshold"][c]) for c in RACE_CATEGORIES), res["rules"]["source"]), ""]

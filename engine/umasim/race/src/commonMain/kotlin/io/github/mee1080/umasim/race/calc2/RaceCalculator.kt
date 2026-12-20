@@ -81,9 +81,10 @@ class RaceCalculator(
             // 乱数は child（共有モードでは同じ1本、分割モードでは別系統）
             // 【派生版で追加】スキルごとの分位（activationRates）は走者のスキル用なので引き継がない（2026-12-19）。
             // 同じ id のスキルをペースメーカーが持っていても、走者と同じ位置に揃わない（ペースメーカーのスキルは activationRate か乱数で決まる）
+            // 【派生版で追加】発動判定の結果の指定（forcedLots）も走者のスキル用なので引き継がない（2026-12-20）
             copy(
                 umaStatus = virtualLeader, positionKeepMode = PositionKeepMode.SPEED_UP,
-                noHpConsumption = false, fixedTemptation = null, activationRates = null,
+                noHpConsumption = false, fixedTemptation = null, activationRates = null, forcedLots = null,
             )
                 .initializeState(raceRandom.child("virtualLeader"), true)
         } else null
@@ -174,7 +175,9 @@ private fun RaceSetting.invokeSkills(raceRandom: RaceRandom): List<InvokedSkill>
             // 載っていなければ元の設定のまま（activationRate か乱数）。設定の写しは位置の分位だけが違う
             val skillSetting = activationRates?.get(skill.id)
                 ?.let { copy(activationRate = it, activationRates = null) } ?: this@invokeSkills
-            if (skill.activateLot == 0 || skillRandom.nextDouble() * 100 < invokeRate) {
+            // 【派生版で変更】発動判定の結果の指定（forcedLots）があれば、抽選の乱数を引いたうえでその値で決める（2026-12-20）。
+            // 指定が無ければ upstream と同じ式（抽選の無いスキルは乱数を引かない）
+            if (skill.activateLot == 0 || (skillRandom.nextDouble() * 100 < invokeRate).let { drawn -> forcedLots?.get(skill.id) ?: drawn }) {
                 skill.invokes.forEach { invoke ->
                     add(
                         InvokedSkill(

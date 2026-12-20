@@ -35,27 +35,27 @@ a{color:#2457a6}a:hover{color:#173d78}
 </div>
 
 <div style="display:flex;align-items:center;gap:10px;font-size:13px;color:#3b424b;flex-wrap:wrap">
-<span class="no">1</span><span>親の組を比べて選ぶ</span><span style="color:#9aa1a9">→</span><span class="no">2</span><span>選んだ組で取りこぼす分を、本育成のサポカで補う</span><span style="color:#9aa1a9">→</span><span class="no">3</span><span>足りない因子を作る周回のデッキ</span>
+<span class="no">1</span><span>親の組を比べて選ぶ</span><span style="color:#9aa1a9">→</span><span class="no">2</span><span>選んだ組で取りこぼす分を、本育成のサポカで補う</span><span style="color:#9aa1a9">→</span><span class="no">3</span><span>足りない因子を作る周回で使えそうなサポカ</span>
 </div>
 
 <section style="display:flex;flex-direction:column;gap:14px">
 <div class="st"><span class="no">1</span><h2>親の組を比べる</h2></div>
 
-<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
 <label style="border:1px solid #d9dde2;border-radius:4px;padding:12px 14px;display:flex;gap:10px;align-items:flex-start;cursor:pointer">
 <input type="radio" name="kumi" style="margin-top:4px">
-<span style="line-height:1.5"><span style="font-size:12px;color:#5b6470">組1　今の組</span><br><b style="display:block;line-height:1.5;margin:2px 0;font-size:14px;white-space:nowrap">自分のキャラA（長距離因子）<br>＋ 自分のキャラB（逃げ因子）</b><span style="font-size:12px;color:#5b6470">相性の合計 149</span></span>
+<span style="line-height:1.5;min-width:0"><span style="font-size:12px;color:#5b6470">組1　今の組</span><br><b style="display:block;line-height:1.5;margin:2px 0;font-size:14px;overflow-wrap:anywhere">自分のキャラA（長距離因子）<br>＋ 自分のキャラB（逃げ因子）</b><span style="font-size:12px;color:#5b6470">相性の合計 149</span></span>
 </label>
 <label style="border:1px solid #d9dde2;border-radius:4px;padding:12px 14px;display:flex;gap:10px;align-items:flex-start;cursor:pointer">
 <input type="radio" name="kumi" style="margin-top:4px">
-<span style="line-height:1.5"><span style="font-size:12px;color:#5b6470">組2</span><br><b style="display:block;line-height:1.5;margin:2px 0;font-size:14px;white-space:nowrap">自分のキャラA（長距離因子）<br>＋ 利用者03さんのキャラC（長距離因子）</b><span style="font-size:12px;color:#5b6470">貸せる・確認 12-16・相性の合計 159</span></span>
+<span style="line-height:1.5;min-width:0"><span style="font-size:12px;color:#5b6470">組2</span><br><b style="display:block;line-height:1.5;margin:2px 0;font-size:14px;overflow-wrap:anywhere">自分のキャラA（長距離因子）<br>＋ 利用者03さんのキャラC（長距離因子）</b><span style="font-size:12px;color:#5b6470">貸せる・確認 12-16・相性の合計 159</span></span>
 </label>
 <label style="border:2px solid #2457a6;background:#f3f7fd;border-radius:4px;padding:11px 13px;display:flex;gap:10px;align-items:flex-start;cursor:pointer">
 <input type="radio" name="kumi" checked style="margin-top:4px">
-<span style="line-height:1.5"><span style="font-size:12px;color:#2457a6">組3　いちばん埋まる</span><br><b style="display:block;line-height:1.5;margin:2px 0;font-size:14px;white-space:nowrap">自分のキャラA（長距離因子）<br>＋ 利用者05さんのキャラD（芝因子）</b><span style="font-size:12px;color:#5b6470">貸せるか未確認・相性の合計 157</span></span>
+<span style="line-height:1.5;min-width:0"><span style="font-size:12px;color:#2457a6">組3　いちばん埋まる</span><br><b style="display:block;line-height:1.5;margin:2px 0;font-size:14px;overflow-wrap:anywhere">自分のキャラA（長距離因子）<br>＋ 利用者05さんのキャラD（芝因子）</b><span style="font-size:12px;color:#5b6470">貸せるか未確認・相性の合計 157</span></span>
 </label>
 </div>
-<div style="font-size:12px;color:#5b6470;margin-top:-6px">1人目は自分のキャラA（長距離因子）で固定。2人目を、自分の因子とサーバーの因子一覧から入れ替えて比べます。選んだ組で、下の 2・3 が計算し直されます。</div>
+<div style="font-size:12px;color:#5b6470;margin-top:8px">1人目は自分のキャラA（長距離因子）で固定。2人目を、自分の因子とサーバーの因子一覧から入れ替えて比べます。選んだ組で、下の 2・3 が計算し直されます。</div>
 
 <div style="display:flex;flex-direction:column;gap:8px">
 <div style="font-size:15px;font-weight:700">継承できる点数の見込み</div>
@@ -127,7 +127,7 @@ a{color:#2457a6}a:hover{color:#173d78}
 <table class="t">
 <thead><tr><th scope="col" style="width:22%">赤因子</th><th scope="col" style="width:24%">目指す形</th><th scope="col" style="width:18%" class="num">組1 の★の合計</th><th scope="col" style="width:18%" class="num">組2</th><th scope="col" style="width:18%" class="num">組3</th></tr></thead>
 <tbody>
-<tr><th scope="row">長距離</th><td style="font-size:13px">初期 A → 完了時 S</td><td class="num">6</td><td class="num"><b>9</b></td><td class="num">7</td></tr>
+<tr><th scope="row">長距離</th><td style="font-size:13px">初期 A → 完了時 S（A で終わると 0.47 秒遅れ）</td><td class="num">6</td><td class="num"><b>9</b></td><td class="num">7</td></tr>
 <tr><th scope="row">芝</th><td style="font-size:13px">A → S なら 0.31 秒</td><td class="num">3</td><td class="num">3</td><td class="num"><b>5</b></td></tr>
 <tr><th scope="row">逃げ</th><td style="font-size:13px">A → S なら 0.12 秒</td><td class="num">2</td><td class="num">2</td><td class="num">2</td></tr>
 </tbody>
@@ -136,44 +136,52 @@ a{color:#2457a6}a:hover{color:#173d78}
 </section>
 
 <section style="display:flex;flex-direction:column;gap:10px;border-top:1px solid #d9dde2;padding-top:24px">
-<div class="st"><span class="no">2</span><h2>組3 で取りこぼす分を補う、本育成のサポカ</h2></div>
-<div style="font-size:13px;color:#5b6470;line-height:1.7">点数 ＝ カードのスキル欄にあるスキルの「組3 で継承できない確率 × 点数」の合計（秒）。凸とヒントの出やすさは見ていません。</div>
+<div class="st"><span class="no">2</span><h2>組3 で取りこぼす分を補う、本育成のサポカ（入れ替えの比較）</h2></div>
+<div style="font-size:13px;color:#5b6470;line-height:1.7">いまのデッキの1枚を外して候補を入れたときの、差 ＝ 得る分 − 失う分（秒）。得る分は、候補にあって今のデッキで取れないスキルの「組3 で継承できない確率 × 点数」の合計。失う分は、外すカードでしか取れなかったスキルの同じ合計（育成ウマ娘・シナリオ・ほかのカードから取れるものは失いません）。入れ替えは同じタイプどうしで、候補ごとに差がいちばん大きい外し方を出しています。</div>
 <table class="t">
 <thead><tr>
-<th scope="col" style="width:24%">サポカ</th>
-<th scope="col" style="width:34%">補えるスキル（継承できない確率）</th>
-<th scope="col" style="width:28%">点数</th>
-<th scope="col" style="width:14%">いまのデッキ</th>
+<th scope="col" style="width:15%">候補</th>
+<th scope="col" style="width:14%">外すカード</th>
+<th scope="col" style="width:19%">得るスキル（継承できない確率）</th>
+<th scope="col" style="width:15%">失うスキル</th>
+<th scope="col" style="width:7%">得る分</th>
+<th scope="col" style="width:7%">失う分</th>
+<th scope="col" style="width:7%">差</th>
+<th scope="col" style="width:16%">得る分と失う分</th>
 </tr></thead>
 <tbody>
-<tr><th scope="row">カードA<div style="font-size:12px;color:#5b6470;font-weight:400">SSR・賢さ　<span class="own">持っている 4凸</span></div></th><td><span class="tag">直線回復 85%</span><span class="tag">直線巧者 76%</span></td><td><div style="display:flex;align-items:center;gap:8px"><span class="num" style="width:44px">0.147</span><div style="flex:1;height:10px;background:#eef1f4;border-radius:2px"><div style="width:100%;height:10px;background:#2457a6;border-radius:2px"></div></div></div></td><td style="font-size:13px;color:#5b6470">入っていない</td></tr>
-<tr><th scope="row">カードB<div style="font-size:12px;color:#5b6470;font-weight:400">SSR・スタミナ</div></th><td><span class="tag">直線回復 85%</span><span class="tag">長距離コーナー○ 70%</span></td><td><div style="display:flex;align-items:center;gap:8px"><span class="num" style="width:44px">0.106</span><div style="flex:1;height:10px;background:#eef1f4;border-radius:2px"><div style="width:72%;height:10px;background:#2457a6;border-radius:2px"></div></div></div></td><td style="font-size:13px;color:#5b6470">入っていない</td></tr>
-<tr><th scope="row">カードC<div style="font-size:12px;color:#5b6470;font-weight:400">SR・賢さ　<span class="own">持っている 3凸</span></div></th><td><span class="tag">直線巧者 76%</span></td><td><div style="display:flex;align-items:center;gap:8px"><span class="num" style="width:44px">0.062</span><div style="flex:1;height:10px;background:#eef1f4;border-radius:2px"><div style="width:42%;height:10px;background:#2457a6;border-radius:2px"></div></div></div></td><td style="font-size:13px;color:#5b6470">入っている</td></tr>
-<tr><th scope="row">カードD<div style="font-size:12px;color:#5b6470;font-weight:400">SSR・スピード</div></th><td><span class="tag">長距離コーナー○ 70%</span></td><td><div style="display:flex;align-items:center;gap:8px"><span class="num" style="width:44px">0.021</span><div style="flex:1;height:10px;background:#eef1f4;border-radius:2px"><div style="width:14%;height:10px;background:#2457a6;border-radius:2px"></div></div></div></td><td style="font-size:13px;color:#5b6470">入っていない</td></tr>
+<tr><th scope="row">カードA<div style="font-size:12px;color:#5b6470;font-weight:400">SSR・賢さ　<span class="own">持っている 4凸</span></div></th><td style="font-size:13px">デッキの賢さ カードW</td><td><span class="tag">直線回復 85%</span><span class="tag">直線巧者 76%</span></td><td><span class="tag">なし</span></td><td class="num">0.147</td><td class="num">0</td><td class="num"><b>0.147</b></td><td><div style="display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;color:#5b6470;width:30px">得る</span><div style="flex:1;height:8px;background:#eef1f4;border-radius:2px"><div style="width:100%;height:8px;background:#2457a6;border-radius:2px"></div></div></div><div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;color:#5b6470;width:30px">失う</span><div style="flex:1;height:8px;background:#eef1f4;border-radius:2px"><div style="width:0%;height:8px;background:#8a929c;border-radius:2px"></div></div></div></div></td></tr>
+<tr><th scope="row">カードB<div style="font-size:12px;color:#5b6470;font-weight:400">SSR・スタミナ</div></th><td style="font-size:13px">デッキのスタミナ カードX</td><td><span class="tag">直線回復 85%</span><span class="tag">長距離コーナー○ 70%</span></td><td><span class="tag">好転一息 40%</span></td><td class="num">0.106</td><td class="num">0.031</td><td class="num"><b>0.075</b></td><td><div style="display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;color:#5b6470;width:30px">得る</span><div style="flex:1;height:8px;background:#eef1f4;border-radius:2px"><div style="width:72%;height:8px;background:#2457a6;border-radius:2px"></div></div></div><div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;color:#5b6470;width:30px">失う</span><div style="flex:1;height:8px;background:#eef1f4;border-radius:2px"><div style="width:21%;height:8px;background:#8a929c;border-radius:2px"></div></div></div></div></td></tr>
+<tr><th scope="row">カードD<div style="font-size:12px;color:#5b6470;font-weight:400">SSR・スピード</div></th><td style="font-size:13px">デッキのスピード カードY</td><td><span class="tag">長距離コーナー○ 70%</span></td><td><span class="tag">点数なし 2 本</span></td><td class="num">0.021</td><td class="num">0</td><td class="num"><b>0.021</b></td><td><div style="display:flex;flex-direction:column;gap:3px"><div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;color:#5b6470;width:30px">得る</span><div style="flex:1;height:8px;background:#eef1f4;border-radius:2px"><div style="width:14%;height:8px;background:#2457a6;border-radius:2px"></div></div></div><div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;color:#5b6470;width:30px">失う</span><div style="flex:1;height:8px;background:#eef1f4;border-radius:2px"><div style="width:0%;height:8px;background:#8a929c;border-radius:2px"></div></div></div></div></td></tr>
 </tbody>
 </table>
-<div style="font-size:12px;color:#5b6470">本育成のデッキを組み替えるなら、段階0（前提のデッキ）からやり直します。継承固有と、デッキで取れるスキル（末脚）はサポカの点数に入れていません。</div>
+<div style="font-size:12px;color:#5b6470;line-height:1.8">育成ウマ娘と同じキャラのサポカは本育成のデッキに入れられないので、候補から外しました（例: 前提のキャラの別のサポカ）。駿大祭のシナリオリンクのサポカ（吾妻）は外していません。<br>数えていないもの: トレーニングの効果（ステータス・SP）、ヒント Lv の変化、取るのに要る SP、凸とヒントの出やすさ。入れ替えるなら、段階0（前提のデッキ）からやり直します。</div>
 </section>
 
 <section style="display:flex;flex-direction:column;gap:12px;border-top:1px solid #d9dde2;padding-top:24px">
-<div class="st"><span class="no">3</span><h2>因子周回のデッキの案</h2></div>
-<div style="font-size:13px;color:#5b6470;line-height:1.7">親にする個体を作る周回で、因子で取りたいスキルが白因子になりやすいデッキ。1 枚ずつ、値がいちばん増えるカードを足しました。値 ＝ 点数 × 白因子が付く確率（白 20%・◎ 25%・金 40%）。</div>
-<div style="display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px;align-items:start">
-<div style="display:flex;flex-direction:column">
-<div style="display:grid;grid-template-columns:40px 150px minmax(0,1fr) 60px;gap:10px;align-items:center;font-size:12px;color:#5b6470;padding-bottom:6px;border-bottom:1px solid #cfd4da"><span>順</span><span>足すカード</span><span>足したあとの値</span><span style="text-align:right">値</span></div>
-<div style="display:grid;grid-template-columns:40px 150px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e3e6ea;font-size:14px"><span class="num">1</span><span>カードA <span class="own">持っている</span><div style="font-size:11px;color:#5b6470">直線巧者・直線回復</div></span><div style="height:14px;background:#eef1f4;border-radius:2px;display:flex"><div style="width:57%;background:#2457a6;border-radius:2px 0 0 2px"></div></div><span class="num">0.036</span></div>
-<div style="display:grid;grid-template-columns:40px 150px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e3e6ea;font-size:14px"><span class="num">2</span><span>カードE<div style="font-size:11px;color:#5b6470">末脚</div></span><div style="height:14px;background:#eef1f4;border-radius:2px;display:flex"><div style="width:57%;background:#9db6dc;border-right:2px solid #fff"></div><div style="width:10%;background:#2457a6"></div></div><span class="num">0.043</span></div>
-<div style="display:grid;grid-template-columns:40px 150px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e3e6ea;font-size:14px"><span class="num">3</span><span>カードD<div style="font-size:11px;color:#5b6470">長距離コーナー○</div></span><div style="height:14px;background:#eef1f4;border-radius:2px;display:flex"><div style="width:67%;background:#9db6dc;border-right:2px solid #fff"></div><div style="width:10%;background:#2457a6"></div></div><span class="num">0.049</span></div>
-<div style="display:grid;grid-template-columns:40px 150px minmax(0,1fr) 60px;gap:10px;align-items:center;padding:10px 0;font-size:14px;color:#8a929c"><span class="num">4〜6</span><span>自由な枠</span><span style="font-size:13px">これ以上足しても値は増えません。</span><span></span></div>
-</div>
-<div style="display:flex;flex-direction:column;gap:12px">
-<div style="border:1px solid #d9dde2;border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:6px">
+<div class="st"><span class="no">3</span><h2>因子周回で使えそうなサポカ（上位30枚）</h2></div>
+<div style="font-size:13px;color:#5b6470;line-height:1.7">親にする個体を作る周回で、因子で取りたいスキルが白因子になりやすいサポカ。デッキの組み合わせは見ず、1枚ずつの値の大きい順に並べました。値 ＝ そのカード1枚だけで取れる系統の値の合計（点数 × 組で継承できない確率 × 白因子が付く確率。白 20%・◎ 25%・金 40%）。同じ系統を持つカードを重ねても、値は足し算どおりには増えません。</div>
+<!-- 見本では5行だけ。実際の報告では上位30枚を全部載せる。列は4つだけ（ID・レア・凸・印は出さない） -->
+<table class="t">
+<thead><tr>
+<th scope="col" style="width:30%">サポカ</th>
+<th scope="col" style="width:14%">タイプ</th>
+<th scope="col" style="width:10%" class="num">値</th>
+<th scope="col">取れる狙いのヒント</th>
+</tr></thead>
+<tbody>
+<tr><th scope="row">カードA</th><td>スピード</td><td class="num">0.036</td><td style="font-size:13px">直線巧者、直線回復</td></tr>
+<tr><th scope="row">カードE</th><td>賢さ</td><td class="num">0.028</td><td style="font-size:13px">末脚、金名→長距離コーナー○</td></tr>
+<tr><th scope="row">カードD</th><td>パワー</td><td class="num">0.021</td><td style="font-size:13px">長距離コーナー○</td></tr>
+<tr><th scope="row">カードB</th><td>スタミナ</td><td class="num">0.017</td><td style="font-size:13px">直線回復、好転一息</td></tr>
+<tr><th scope="row">カードF</th><td>根性</td><td class="num">0.009</td><td style="font-size:13px">末脚</td></tr>
+</tbody>
+</table>
+<div style="font-size:12px;color:#5b6470">30枚のうち5枚（見本）。ヒントがもらえれば取れる前提です。サポカの金は、ゲーム画面で確かめて入れたものだけを数えています。</div>
+<div style="border:1px solid #d9dde2;border-radius:4px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;max-width:520px">
 <div style="font-size:12px;color:#5b6470">周回の育成ウマ娘の案</div>
 <div style="font-size:15px"><b>キャラB</b>　値 +0.016</div>
 <div style="font-size:13px;color:#3b424b;line-height:1.7">所持スキルの金で、直線巧者を金に上げられます（白因子が付く確率 20% → 40%）。相性と適性は見ていないので確かめてください。</div>
-</div>
-<div style="font-size:12px;color:#5b6470;line-height:1.8">ヒントがもらえれば取れる前提です。サポカの金は、ゲーム画面で確かめて入れたものだけを数えています。</div>
-</div>
 </div>
 </section>
 

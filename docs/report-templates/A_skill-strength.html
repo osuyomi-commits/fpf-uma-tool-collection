@@ -46,7 +46,7 @@ h2{margin:0;font-size:18px}
 <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;border:1px solid #d9dde2;border-radius:4px;font-size:13px">
 <div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">ステータス</div><div style="margin-top:3px;font-variant-numeric:tabular-nums">1200 / 1000 / 1000 / 800 / 1100</div></div>
 <div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">前提のキャラ</div><div style="margin-top:3px">固有＋進化スキル2つを所持</div></div>
-<div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">適性</div><div style="margin-top:3px">芝 A・長距離 A・逃げ A</div></div>
+<div style="padding:10px 14px;border-right:1px solid #e3e6ea"><div class="sub" style="font-size:11px">適性</div><div style="margin-top:3px">芝 A・長距離 S・逃げ A</div></div>
 <div style="padding:10px 14px"><div class="sub" style="font-size:11px">道具と回数</div><div style="margin-top:3px">umasim（派生版）・各 800 対</div></div>
 </div>
 
@@ -156,18 +156,18 @@ h2{margin:0;font-size:18px}
 
 <section data-panel="aptitude" hidden style="display:flex;flex-direction:column;gap:10px">
 <h2>適性</h2>
-<div style="font-size:14px;line-height:1.7;color:#3b424b">A から S に上げたときに縮む秒数です。因子の設計（段階4）と、キャラの評価に使います。</div>
+<div style="font-size:14px;line-height:1.7;color:#3b424b">今の想定から変えたときの秒数です。芝・逃げは A から S に上げて縮む秒数、距離は今の想定が S なので、A に下げたときに遅れる秒数（因子で S を取れなかったときの損）です。因子の設計（段階4）と、キャラの評価に使います。</div>
 <table class="t">
 <thead><tr>
 <th scope="col" style="width:34%">適性</th>
-<th scope="col" style="width:20%">今の想定</th>
-<th scope="col" style="width:23%" class="num">測った秒数（A→S）<span class="ci">CI95</span></th>
+<th scope="col" style="width:20%">今の想定 → 変えた先</th>
+<th scope="col" style="width:23%" class="num">測った秒数（上げて縮む／下げて遅れる）<span class="ci">CI95</span></th>
 <th scope="col" style="width:23%" class="num">使う点（秒）</th>
 </tr></thead>
 <tbody>
-<tr><th scope="row">距離（長距離）</th><td>A</td><td class="num">0.47<span class="ci">0.45〜0.49</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="距離（長距離）" data-current="A" data-to="S" data-measured="0.47" data-lo="0.45" data-hi="0.49" value="0.47" aria-label="長距離の使う点"></td></tr>
-<tr><th scope="row">バ場（芝）</th><td>A</td><td class="num">0.31<span class="ci">0.29〜0.33</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="バ場（芝）" data-current="A" data-to="S" data-measured="0.31" data-lo="0.29" data-hi="0.33" value="0.31" aria-label="芝の使う点"></td></tr>
-<tr><th scope="row">脚質（逃げ）</th><td>A</td><td class="num">0.12<span class="ci">0.10〜0.14</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="脚質（逃げ）" data-current="A" data-to="S" data-measured="0.12" data-lo="0.10" data-hi="0.14" value="0.12" aria-label="逃げの使う点"></td></tr>
+<tr><th scope="row">距離（長距離）</th><td>S → A</td><td class="num">0.47<span class="ci">0.45〜0.49</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="距離（長距離）" data-current="S" data-to="A" data-measured="0.47" data-lo="0.45" data-hi="0.49" value="0.47" aria-label="長距離の使う点"></td></tr>
+<tr><th scope="row">バ場（芝）</th><td>A → S</td><td class="num">0.31<span class="ci">0.29〜0.33</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="バ場（芝）" data-current="A" data-to="S" data-measured="0.31" data-lo="0.29" data-hi="0.33" value="0.31" aria-label="芝の使う点"></td></tr>
+<tr><th scope="row">脚質（逃げ）</th><td>A → S</td><td class="num">0.12<span class="ci">0.10〜0.14</span></td><td class="num"><input class="in" data-sec="aptitude" data-name="脚質（逃げ）" data-current="A" data-to="S" data-measured="0.12" data-lo="0.10" data-hi="0.14" value="0.12" aria-label="逃げの使う点"></td></tr>
 </tbody>
 </table>
 </section>
@@ -177,18 +177,17 @@ h2{margin:0;font-size:18px}
 <div style="font-size:14px;line-height:1.7;color:#3b424b">今の想定から各ステータスを 100 伸ばしたときに縮む秒数です。育成でどのステータスを伸ばすか、キャラの評価でステータスの差を点にするときに使います。</div>
 <table class="t">
 <thead><tr>
-<th scope="col" style="width:22%">ステータス</th>
-<th scope="col" style="width:12%" class="num">今の想定</th>
-<th scope="col" style="width:16%" class="num">＋100 で縮む秒数<span class="ci">CI95</span></th>
-<th scope="col" style="width:22%" class="num">使う点（秒）</th>
-<th scope="col" style="width:28%">測り方のメモ</th>
+<th scope="col" style="width:30%">ステータス</th>
+<th scope="col" style="width:20%" class="num">今の想定</th>
+<th scope="col" style="width:25%" class="num">＋100 で縮む秒数<span class="ci">CI95</span></th>
+<th scope="col" style="width:25%" class="num">使う点（秒）</th>
 </tr></thead>
 <tbody>
-<tr><th scope="row">スピード</th><td class="num">1200</td><td class="num">0.21<span class="ci">0.19〜0.23</span></td><td class="num"><input class="in" data-sec="status_value" data-name="スピード" data-current="1200" data-step="100" data-measured="0.21" data-lo="0.19" data-hi="0.23" value="0.21" aria-label="スピードの使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（種の組 8・各 100 回）</td></tr>
-<tr><th scope="row">スタミナ</th><td class="num">1200</td><td class="num">0.10<span class="ci">0.08〜0.12</span></td><td class="num"><input class="in" data-sec="status_value" data-name="スタミナ" data-current="1200" data-step="100" data-measured="0.10" data-lo="0.08" data-hi="0.12" value="0.10" aria-label="スタミナの使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（デバフ 6%）</td></tr>
-<tr><th scope="row">パワー</th><td class="num">1000</td><td class="num">0.08<span class="ci">0.07〜0.09</span></td><td class="num"><input class="in" data-sec="status_value" data-name="パワー" data-current="1000" data-step="100" data-measured="0.08" data-lo="0.07" data-hi="0.09" value="0.08" aria-label="パワーの使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（種の組 8・各 100 回）</td></tr>
-<tr><th scope="row">根性</th><td class="num">800</td><td class="num">0.03<span class="ci">0.02〜0.04</span></td><td class="num"><input class="in" data-sec="status_value" data-name="根性" data-current="800" data-step="100" data-measured="0.03" data-lo="0.02" data-hi="0.04" value="0.03" aria-label="根性の使う点"></td><td style="font-size:12px;color:#5b6470">measure_skill_strength の比べ（種の組 8・各 100 回）</td></tr>
-<tr><th scope="row">賢さ</th><td class="num">1100</td><td class="num">0.02<span class="ci">0.01〜0.03</span></td><td class="num"><input class="in" data-sec="status_value" data-name="賢さ" data-current="1100" data-step="100" data-measured="0.02" data-lo="0.01" data-hi="0.03" value="0.02" aria-label="賢さの使う点"></td><td style="font-size:12px;color:#5b6470">スキルの発動率・掛かりの変わる分も入る</td></tr>
+<tr><th scope="row">スピード</th><td class="num">1200</td><td class="num">0.21<span class="ci">0.19〜0.23</span></td><td class="num"><input class="in" data-sec="status_value" data-name="スピード" data-current="1200" data-step="100" data-measured="0.21" data-lo="0.19" data-hi="0.23" value="0.21" aria-label="スピードの使う点"></td></tr>
+<tr><th scope="row">スタミナ</th><td class="num">1200</td><td class="num">0.10<span class="ci">0.08〜0.12</span></td><td class="num"><input class="in" data-sec="status_value" data-name="スタミナ" data-current="1200" data-step="100" data-measured="0.10" data-lo="0.08" data-hi="0.12" value="0.10" aria-label="スタミナの使う点"></td></tr>
+<tr><th scope="row">パワー</th><td class="num">1000</td><td class="num">0.08<span class="ci">0.07〜0.09</span></td><td class="num"><input class="in" data-sec="status_value" data-name="パワー" data-current="1000" data-step="100" data-measured="0.08" data-lo="0.07" data-hi="0.09" value="0.08" aria-label="パワーの使う点"></td></tr>
+<tr><th scope="row">根性</th><td class="num">800</td><td class="num">0.03<span class="ci">0.02〜0.04</span></td><td class="num"><input class="in" data-sec="status_value" data-name="根性" data-current="800" data-step="100" data-measured="0.03" data-lo="0.02" data-hi="0.04" value="0.03" aria-label="根性の使う点"></td></tr>
+<tr><th scope="row">賢さ</th><td class="num">1100</td><td class="num">0.02<span class="ci">0.01〜0.03</span></td><td class="num"><input class="in" data-sec="status_value" data-name="賢さ" data-current="1100" data-step="100" data-measured="0.02" data-lo="0.01" data-hi="0.03" value="0.02" aria-label="賢さの使う点"></td></tr>
 </tbody>
 </table>
 <div class="sub">伸ばす量で効きは変わるので、100 刻みの値は「今の想定のまわり」でだけ使えます。</div>

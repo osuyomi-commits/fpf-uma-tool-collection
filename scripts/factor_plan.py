@@ -11,13 +11,13 @@
 計算（factor-plan の SKILL.md にも同じ説明がある。値を変えるときは両方を直す）:
     - 継承1回で、ある実体（6枠のどれかの1つの因子）が発動する確率
         p = 基礎継承率[種類][★] × (100 + 相性アビリティなら 10 + 枠の相性値) / 100   （1 を超えたら 1 で止める）
-      相性アビリティは、無いと言われない限りあり（+10）で計算する（2026-12-19 ユーザー）。外すのは入力の ability（false か、ある枠の一覧）だけ。
+      相性アビリティは、無いと言われない限りあり（+10）で計算する。外すのは入力の ability（false か、ある枠の一覧）だけ。
       枠は 親1・祖1・祖2・親2・祖3・祖4 の6つ。親と祖の違いは枠の相性値だけ。
       ただし親の本人の枠（親1・親2）の緑因子（その親の固有スキル＝継承固有）は抽選ではなく、育成開始時に確定
-      （p = 1。ヒント Lv ＝ その親の緑の★。2026-12-16 ユーザー）。祖（祖1〜祖4）の緑は今までどおり抽選。
-      親＝育成ウマ娘の直下の2人、祖＝その下の4人（2026-12-19 ユーザー）。
+      （p = 1。ヒント Lv ＝ その親の緑の★）。祖（祖1〜祖4）の緑は今までどおり抽選。
+      親＝育成ウマ娘の直下の2人、祖＝その下の4人。
     - 継承進化固有（docs/premises/parents-and-inherit.md の 6-3）: 継承進化固有がある固有スキルの緑因子は、親1・親2 に置くと
-      継承進化固有になり（2026-12-19 本人「継承進化固有は、因子における親に置けば取れます」）、その親からは同じ系統の
+      継承進化固有になり、その親からは同じ系統の
       継承固有は来ない。祖に置けば今までどおり継承固有（抽選）。要件の「<名前>（継承進化）」の行は親の緑だけと突き合わせ、
       親に置いたときの扱いは親の継承固有と同じ（p = 1）とみなす（ヒント Lv の決まり方は未確認）。
     - 適性（S になる確率・周回で勝てるレース）は scripts/factor_aptitude.py（入力の aptitude で、この組のまま計算する）。
@@ -28,22 +28,31 @@
       スキル欄の金は、その直接の下位の白（umasim の同じ group で id がいちばん小さい白。◎ があれば ◎）として数える
       （金のヒントで下位の白も取れるため。重みは gold_lower_weight、既定 1）。金と下位を両方持つカードでは1回だけ数える。
       チャンミ・LoH（因子化要件）でも技能試験（全スキルの点の CSV。前提の編成で取れる行は外してある）でも同じ式。
+      これは足し算で、デッキ（deck_csv）が無いときだけ使う。デッキがあれば入れ替えの比較（swap_cards）:
+        差 = 得る分 − 失う分（デッキの1枚を外して候補を入れたとき。候補ごとに差がいちばん大きい外し方）
+        得る分 = Σ_{要件 s: 候補のスキル欄にあり、今のデッキ（育成ウマ娘・シナリオを含む）では取れない} P_miss(s) × 点数(s)
+        失う分 = Σ_{s: 外すカードがデッキの中で唯一の出どころ（uma-checker の CSV の出どころ）で、候補でも取れない} P_miss(s) × 点数(s)
+          点数は組のスキルの点数（入力の deck_skill_scores）＞ 要件の点数。点数の無いスキルは 0 として数え、名前を残す。
+      育成ウマ娘と同じキャラのサポカは本育成のデッキに入れられないので、どちらの形でも候補から外す。
+      入れ替えの相手は、既定で候補と同じタイプのカードだけ（swap_same_type）。固定のカード（駿大祭の吾妻・入力の deck_fixed）は外さない。
+      サポカのトレーニングの効果・ヒント Lv の変化・取るのに要る SP・凸やヒントの出やすさは数えない。
     - レンタルの差分 = Σ_s 点数(s) × (P_miss(今の組) − P_miss(その個体を入れた組))
-    - 因子周回のデッキの案（farm）: 周回で取ったスキルは、その系統の白因子（○の名前）として親に付く見込みがある。
+    - 因子周回の使えそうなサポカ（farm）: 周回で取ったスキルは、その系統の白因子（○の名前）として親に付く見込みがある。
         系統の値 = 点数(○) × P_miss(今の組・○) × 白因子が付く確率
         白因子が付く確率 = 基礎率 × 1.1^(周回の親と祖6人のうち、その因子を持つ人数)（1 で止める）
-        基礎率: その周回で取れるいちばん上の形で決まる。○（白）20%・◎ 25%（○を持っていないと取れない）・金 40%
-      （2026-12-17 ユーザー）。金は、ヒントがあれば取れるとみなす（下位のヒントが要るかは未確認）。
+        基礎率: その周回で取れるいちばん上の形で決まる。○（白）20%・◎ 25%（○を持っていないと取れない）・金 40%。
+      金は、ヒントがあれば取れるとみなす（下位のヒントが要るかは未確認）。
       元の umasim のサポカのデータには金スキルが無い（連続イベントの金など）ので、サポカの金は本人が card_extra_skills で渡す。
-      サポカを1枚ずつ足して、系統の値の合計の増え方が最大のカードを選ぶ（貪欲）。周回の育成ウマ娘は、
-      デッキに足したときの増え方（所持スキル＝いちばん上のレアリティ・覚醒Lv）の順。凸によるヒントの出やすさ・相性値・
-      適性・SP の予算は見ない。参考にしたのはユーザーのツール集の「因子スコア計算機」の考え方だけで、シートの表や値は
-      使わない（2026-12-17 ユーザー）。
+      デッキ（6枚の組）は作らない。サポカは1枚ずつ、そのカードだけで取れる系統の値の合計（1枚ずつの値）を出し、
+      値の大きい順の上位30枚（入力の farm.top_cards）を表にする（同じ値なら 持っているカード → レア度の高い順 → ID の順。
+      ID は並べるだけで表に出さない）。周回の育成ウマ娘は、所持スキル（いちばん上のレアリティ・覚醒Lv）だけで取れる値の順。
+      凸によるヒントの出やすさ・相性値・適性・SP の予算は見ない。参考にしたのはユーザーのツール集の
+      「因子スコア計算機」の考え方だけで、シートの表や値は使わない。
     - 点数を付けるのは因子化要件のスキルだけ。本育成のデッキで取れるスキルは、既定で点数から外す。
     - 因子（個体）の点数（★で数える） = Σ_{その個体の因子 f（本人＋祖2人）} 点数(f) × (★_f + [名前に「シナリオ」があり★3なら 1])
-      ユーザーの因子 Bot の評価点と同じ式（2026-12-17 ユーザー）。点数は要件の表（技能試験なら全スキルの点の CSV）から引き、
+      ユーザーの因子 Bot の評価点と同じ式。点数は要件の表（技能試験なら全スキルの点の CSV）から引き、
       Bot の表の値は使わない（その値は特定のキャラの適性で減衰しているため、式だけ参照する）。緑（継承固有）は数えない。
-    - 技能試験の 1 SP あたりの点数の方式（入力の exam_efficiency。2026-12-19 ユーザー）: 要件の点数（技能試験の点）を
+    - 技能試験の 1 SP あたりの点数の方式（入力の exam_efficiency）: 要件の点数（技能試験の点）を
         値 = 技能試験の点 − 基準の効率 × 消費 SP（因子で付くヒント Lv で取ったとき）
       に置き換えてから、上の全部の式（継承率の表・サポカ・レンタル・★で数える点数）に使う。値が 0 以下のスキルは外す。
       計算と既定（基準のスキルとヒント Lv・切れ者／勉強家・因子のヒント Lv）は scripts/exam_efficiency.py と
@@ -58,7 +67,7 @@
       レンタルの候補からは parent_a と同じキャラの個体を外す（報告にそう出す）。
       それ以外に値を推測しない。入力に無い枠は 0 として計算し、そう表示する。
       相性アビリティは、本人が「無い」と言わない限りあり（全枠 +10）。
-    - 個体の呼び方（2026-12-19 ユーザー）: 「自分のキャラA（長距離因子）」「<名前>さんのキャラC（芝因子）」の形で出す。
+    - 個体の呼び方: 「自分のキャラA（長距離因子）」「<名前>さんのキャラC（芝因子）」の形で出す。
       キャラ名は衣装を外した名前、赤因子は★がいちばん多いもの（同じなら読んだ順）。赤因子が無ければキャラ名だけ。
       それでも同じ呼び方が複数あるときは赤の★を添え（「長距離因子★3」）、それでも同じなら ①② を付ける。
     - ヒント Lv の分布は、本人のコピーから読んだときだけ入力で渡す（リポジトリに数値を書かない）。
@@ -98,9 +107,12 @@ BASE_RATE["シナリオ"] = BASE_RATE["白"]
 BASE_RATE["隠し"] = BASE_RATE["白"]
 BASE_RATE["遺伝子"] = BASE_RATE["赤"]
 
-# 周回で取ったスキルが白因子になる基礎率（取れるいちばん上の形ごと。2026-12-17 ユーザー）
+# 因子周回のサポカの表に出す枚数（既定）
+FARM_TOP_CARDS = 30
+
+# 周回で取ったスキルが白因子になる基礎率（取れるいちばん上の形ごと）
 FACTOR_RATE = {"白": 0.20, "◎": 0.25, "金": 0.40}
-# 周回の親と祖（6人）のうち、同じ因子を持つ1人につき掛ける倍率（2026-12-17 ユーザー。複利）
+# 周回の親と祖（6人）のうち、同じ因子を持つ1人につき掛ける倍率（複利）
 FACTOR_ANCESTOR_BONUS = 1.1
 
 # 相性アビリティがあるときに足す値
@@ -116,12 +128,12 @@ ORIGIN_SHEET = "サーバーの因子一覧"
 INHERIT_TIMES = 2
 
 # 育成開始時に確定でヒントがもらえる枠の緑因子（その親の固有スキル＝継承固有）。
-# 2026-12-16 ユーザー: 親2体の継承固有は開始時に確定で、ヒント Lv ＝ その親の緑の★（1〜3）。
+# 親2体の継承固有は開始時に確定で、ヒント Lv ＝ その親の緑の★（1〜3）。
 # さらに育成中2回の継承の抽選で Lv が足されることがある（上限5）。祖4体の緑は2回の抽選で来たときだけ。
 CONFIRMED_SLOTS = ("親1", "親2")
 CONFIRMED_TYPE = "緑"
 
-# 6枠。親＝育成ウマ娘の直下の2人（親1・親2）、祖＝その下の4人（2026-12-19 ユーザー）。
+# 6枠。親＝育成ウマ娘の直下の2人（親1・親2）、祖＝その下の4人。
 # 前の3つが1人目の親（親1）とその下の祖1・祖2、後ろの3つが2人目の親（親2）とその下の祖3・祖4
 SLOTS = ["親1", "祖1", "祖2", "親2", "祖3", "祖4"]
 PARENT_SLOTS = {"A": ("親1", "祖1", "祖2"), "B": ("親2", "祖3", "祖4")}
@@ -395,7 +407,7 @@ def _to_float(value):
 
 
 # 技能試験の全スキルの点の CSV で「育成で取れる」を示す列の名前（前の名前「デッキ」も読む）。
-# 「取れる」は前提の編成（サポカ6枚・育成ウマ娘・シナリオ）で取れるかで、全サポカのどれかで取れるかではない（2026-12-17 ユーザー）
+# 「取れる」は前提の編成（サポカ6枚・育成ウマ娘・シナリオ）で取れるかで、全サポカのどれかで取れるかではない
 OWN_SOURCE_COLS = ("育成で取れる", "デッキ")
 # 全スキルの点の CSV で、すべてのシナリオ因子にまとめて点数を付ける行の名前（★で数える点数にだけ使う）
 SCENARIO_ROW = "シナリオ因子"
@@ -413,9 +425,8 @@ def parse_requirements_csv(text):
     """「スキル（またはスキル名）,点数[,点数の出どころ][,育成で取れる]」の CSV を読む。
 
     技能試験では、育成ウマ娘とサポカを決めたあと、見る用さんのシートの「技能試験」の点を全スキルぶん並べた
-    CSV をこの形で渡す（2026-12-17 ユーザー「技能試験に因子化要件は必要ない」）。サポカ・育成ウマ娘・シナリオで
-    取れるスキルは「育成で取れる」の列に ○ を付けて示し、因子の点数からは外す（2026-12-17 ユーザー「サポカと
-    育成ウマ娘とシナリオから取れるスキルに関しては、因子側では点数にしない」）。
+    CSV をこの形で渡す。サポカ・育成ウマ娘・シナリオで
+    取れるスキルは「育成で取れる」の列に ○ を付けて示し、因子の点数からは外す。
     """
     reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
     fields = [f.strip() for f in (reader.fieldnames or [])]
@@ -532,7 +543,7 @@ def skill_inheritance(slots, key, affinity, ability, evo_on_parent=False):
                 continue
             on_parent_green = slot in CONFIRMED_SLOTS and factor["type"] == CONFIRMED_TYPE
             if evo_row:
-                # 継承進化固有は親の緑からだけ（2026-12-19 本人）。親の継承固有と同じく開始時に確定とみなす
+                # 継承進化固有は親の緑からだけ。親の継承固有と同じく開始時に確定とみなす
                 if not on_parent_green:
                     continue
                 givers.append({"slot": slot, "name": factor["name"], "type": factor["type"], "stars": factor["stars"],
@@ -612,15 +623,19 @@ def gold_lower_map(skills):
     return out
 
 
-def suggest_cards(cards, reqs, table, owned, deck_ids, lower_map=None, gold_lower_weight=1.0, card_types=None):
-    """サポカごとに Σ P_miss × 点数 を出し、高い順に並べる。
+def suggest_cards(cards, reqs, table, owned, deck_ids, lower_map=None, gold_lower_weight=1.0, card_types=None,
+                  trainee_chara=None):
+    """サポカごとに Σ P_miss × 点数 を出し、高い順に並べる（足し算。デッキが無いときに使う。デッキがあれば swap_cards）。
     lower_map: 金のキー → 下位の白の名前（gold_lower_map）。スキル欄の金は下位の白として gold_lower_weight 倍で数える。
-    card_types: タイプで絞る（例 ["スピード", "賢さ"]）。None なら全タイプ。候補は持っているかを問わず全サポカ。"""
+    card_types: タイプで絞る（例 ["スピード", "賢さ"]）。None なら全タイプ。候補は持っているかを問わず全サポカ。
+    trainee_chara: 育成ウマ娘のキャラ名。同じキャラのサポカは本育成のデッキに入れられないので候補から外す。"""
     req_by_key = {r["key"]: r for r in reqs}
     lower_map = lower_map or {}
     results = []
     for card in cards:
         if card_types and card["type"] not in card_types:
+            continue
+        if is_trainee_card(card, trainee_chara):
             continue
         cid = str(card["id"])
         lb = owned.get(cid)
@@ -660,11 +675,285 @@ def suggest_cards(cards, reqs, table, owned, deck_ids, lower_map=None, gold_lowe
     return results
 
 
+# ---------------------------------------------------------------------------
+# 本育成のデッキとの入れ替えの比較（docs/premises/deck-and-cards.md の 6-9）
+# ---------------------------------------------------------------------------
+
+# 入れ替えの比較で数えていないもの（報告と SKILL.md に同じことを書く）
+SWAP_NOT_COUNTED = ("サポカのトレーニングの効果（ステータス・SP）、ヒント Lv の変化、スキルを取るのに要る SP、"
+                    "凸・ヒントの出やすさは数えていない（スキルを持つかどうかだけ）")
+# デッキが空き枠を持つとき（サポカが6枚より少ない）の、外すカードの欄の表示
+EMPTY_SLOT = "（空き枠に入れる）"
+DECK_SIZE = 6
+# 既定で固定にするサポカのキャラ（駿大祭のシナリオリンクの友人のサポカ。シナリオが駿大祭のときだけ）
+DEFAULT_FIXED_CHARA = "吾妻"
+
+
+def _norm(text):
+    """名前の突き合わせ用（NFKC・前後の空白）。"""
+    return unicodedata.normalize("NFKC", text or "").strip()
+
+
+def card_chara(card):
+    """サポカのキャラ名（umasim のデータの chara。無ければ名前の [..] を外したもの）。"""
+    return _norm(card.get("chara") or chara_key(card.get("name", "")))
+
+
+def is_trainee_card(card, trainee_chara):
+    """育成ウマ娘と同じキャラのサポカか（衣装違いでも同じキャラなら真）。"""
+    if not trainee_chara:
+        return False
+    names = {card_chara(card), _norm(chara_key(card.get("name", "")))}
+    return _norm(trainee_chara) in names
+
+
+def resolve_trainee_chara(config, settings, charas):
+    """育成ウマ娘のキャラ名と、どこから読んだか。入力の trainee ＞ uma-checker の CSV の character の行。
+    umasim の育成ウマ娘のデータ（衣装の ID・名前）で引ければその chara_name、引けなければ名前の [..] を外したもの。"""
+    candidates = []
+    if config.get("trainee"):
+        candidates.append((str(config["trainee"]), "", "入力の trainee"))
+    ch = (settings or {}).get("character")
+    if ch and (ch.get("value") or ch.get("name")):
+        candidates.append((ch.get("name") or "", ch.get("value") or "", "uma-checker の CSV の育成ウマ娘"))
+    for name, outfit_id, src in candidates:
+        for o in charas or []:
+            if (outfit_id and str(o["id"]) == str(outfit_id)) or (name and _norm(o["name"]) == _norm(name)):
+                return _norm(o["chara_name"]), src
+        if name:
+            return _norm(chara_key(name)), src
+        for o in charas or []:
+            if str(o["id"]) == str(outfit_id):
+                return _norm(o["chara_name"]), src
+    return None, ""
+
+
+_CARD_SOURCE = re.compile(r"^(.*?)\s*\[([^\]]+)\]$")
+
+
+def build_deck(parsed, cards):
+    """uma-checker の CSV から、デッキのサポカと、スキルごとの出どころ（どのサポカか・それ以外か）を作る。
+
+    出どころの文字は「<キャラ> [<サポカの名前>]」がサポカ（2026-12-19 の実物の CSV）。デッキのサポカ（support の行）と
+    キャラ名か umasim のサポカの正式名で突き合わせる。どのサポカにも当たらない出どころ（育成ウマ娘・シナリオなど）は
+    「それ以外」として、サポカを外しても失わないものとして扱う。"""
+    by_id = {str(c["id"]): c for c in cards or []}
+    supports = []
+    for s in parsed["supports"]:
+        card = by_id.get(str(s["card_id"]))
+        supports.append({"card_id": str(s["card_id"]), "csv_name": s["name"], "card": card,
+                         "name": card["name"] if card else s["name"], "full_names": set([card["name"]]) if card else set()})
+
+    def match(src):
+        m = _CARD_SOURCE.match(_norm(src))
+        hits = []
+        for i, sup in enumerate(supports):
+            if m:
+                owner, title = m.group(1).strip(), m.group(2).strip()
+                full = "[%s]%s" % (title, owner)
+                if full in sup["full_names"] or (owner and owner == _norm(chara_key(sup["csv_name"]))):
+                    hits.append((i, full))
+            elif _norm(src) in sup["full_names"]:
+                hits.append((i, _norm(src)))
+        return hits
+
+    providers, unmatched = {}, set()
+    for row in uma_checker_csv.deck_skills(parsed):
+        key = skill_key(row["name"])
+        p = providers.setdefault(key, {"name": row["name"], "cards": set(), "other": False})
+        for src in row["sources"]:
+            hits = match(src)
+            if hits:
+                for i, full in hits:
+                    p["cards"].add(i)
+                    supports[i]["full_names"].add(full)
+            else:
+                p["other"] = True
+                if _CARD_SOURCE.match(_norm(src)):
+                    unmatched.add(src)
+    by_name = {c["name"]: c for c in cards or []}
+    for sup in supports:
+        if sup["card"] is None:
+            # umasim に無い ID（サイトの仮の ID など）は、出どころの文字の「[サポカの名前]キャラ」で呼び、
+            # その名前が umasim のサポカの正式名と同じなら、そのサポカとして扱う（タイプ・キャラを引くため）
+            named = sorted(sup["full_names"])
+            if named:
+                sup["name"] = named[0]
+                found = [by_name[n] for n in named if n in by_name]
+                if len(found) == 1:
+                    sup["card"] = found[0]
+        sup["type"] = sup["card"]["type"] if sup["card"] else None
+        sup["chara"] = card_chara(sup["card"]) if sup["card"] else _norm(chara_key(sup["csv_name"]))
+    sc = parsed.get("settings", {}).get("scenario") or {}
+    return {"supports": supports, "providers": providers, "unmatched_sources": sorted(unmatched),
+            "scenario": _norm(sc.get("name") or sc.get("value") or "")}
+
+
+def _is_scenario_link_default(deck, sup):
+    """既定で固定にするサポカか（駿大祭のシナリオリンクの友人のサポカ 吾妻）。
+    umasim のデータにはシナリオリンクの印が無いので、uma-checker の CSV のシナリオが駿大祭で、キャラが「吾妻」のサポカを固定にする。"""
+    scenario = deck.get("scenario", "")
+    return ("駿大祭" in scenario or scenario.lower() == "shuntaisai") and sup.get("chara") == DEFAULT_FIXED_CHARA
+
+
+def apply_deck_fixed(deck, fixed_refs):
+    """デッキの中で固定する（外さない）サポカの印を付ける。既定の固定（駿大祭の吾妻）＋入力の deck_fixed（ID か名前）。
+    deck_fixed の名前は、サポカの正式名・uma-checker の CSV の名前・キャラ名のどれかと同じなら当たる。当たらない指定は返す。"""
+    left = [str(r) for r in fixed_refs or []]
+    for sup in deck["supports"]:
+        sup["fixed"] = ""
+        if _is_scenario_link_default(deck, sup):
+            sup["fixed"] = "駿大祭のシナリオリンクのサポカ（既定）"
+    for ref in list(left):
+        nref = _norm(ref)
+        hit = False
+        for sup in deck["supports"]:
+            names = {sup["card_id"], _norm(sup["name"]), _norm(sup["csv_name"]), sup.get("chara") or ""}
+            if sup["card"] is not None:
+                names |= {str(sup["card"]["id"]), _norm(sup["card"]["name"])}
+            if nref in names or ref in names:
+                sup["fixed"] = sup["fixed"] or "入力の deck_fixed"
+                hit = True
+        if hit:
+            left.remove(ref)
+    return left
+
+
+def _cover_keys(hints, lower_map):
+    """サポカのスキル欄で取れるスキルのキー（金なら下位の白のキーも）。"""
+    out = set()
+    for h in hints:
+        k = skill_key(h)
+        out.add(k)
+        if k in lower_map:
+            out.add(skill_key(lower_map[k]))
+    return out
+
+
+def _lost_items(keys, providers, lose_scores, miss_of):
+    """失うスキルのキーの集合 → (点数のある失うスキルの一覧, 点数の無い失うスキルの名前の一覧)。"""
+    scored, unscored = [], []
+    for k in sorted(keys):
+        info = lose_scores.get(k)
+        name = providers[k]["name"]
+        if info is None:
+            unscored.append(name)
+            continue
+        p_miss = miss_of(k)
+        scored.append({"key": k, "skill": info["skill"], "score": info["score"], "p_miss": p_miss,
+                       "from": info["from"], "value": p_miss * info["score"]})
+    scored.sort(key=lambda m: -m["value"])
+    return scored, unscored
+
+
+def deck_losses(deck, lose_scores, miss_of):
+    """デッキの各サポカを外したときに失う分（候補で補えるものを引く前）。"""
+    out = []
+    providers = deck["providers"]
+    for i, sup in enumerate(deck["supports"]):
+        keys = set(k for k, p in providers.items() if p["cards"] == {i} and not p["other"])
+        scored, unscored = _lost_items(keys, providers, lose_scores, miss_of)
+        out.append({"name": sup["name"], "card_id": sup["card_id"], "type": sup.get("type") or "",
+                    "fixed": sup.get("fixed", ""), "lose": sum(m["value"] for m in scored),
+                    "lost": scored, "lost_unscored": unscored})
+    return out
+
+
+def swap_cards(cards, reqs, table, owned, deck, lower_map=None, gold_lower_weight=1.0, card_types=None,
+               trainee_chara=None, lose_scores=None, miss_of=None, same_type=True, skipped_out=None):
+    """本育成のデッキのサポカ1枚を候補と入れ替えたときの 差 = 得る分 − 失う分 を、候補ごとにいちばん大きい外し方で出す。
+
+    得る分 = Σ_{要件 s: 候補のスキル欄にあり、今のデッキ（育成ウマ娘・シナリオを含む）では取れない} 重み × P_miss(s) × 点数(s)
+      （金は下位の白として gold_lower_weight 倍。suggest_cards と同じ数え方）
+    失う分 = Σ_{s: 外すサポカがデッキの中で唯一の出どころで、育成ウマ娘・シナリオでも候補でも取れない} P_miss(s) × 点数(s)
+      点数は lose_scores（組のスキルの点数 deck_skill_scores ＞ 要件の点数）。点数の無いスキルは失う分0として数え、名前を残す。
+    外すサポカと候補の両方にあるスキルは、得る分にも失う分にも入れない（差は同じ）。
+    候補: デッキに入っていないサポカ（card_types で絞る）。育成ウマ娘と同じキャラのサポカは入れない。
+    外し方: デッキの各サポカ（固定の印 fixed のあるものは外さない）。same_type（既定 true）なら候補と同じタイプ
+    （umasim のサポカのデータの値）のサポカだけ。タイプの分からないデッキのサポカは、same_type のとき外し方に入れない。
+    デッキが6枚より少なければ、空き枠に入れる外し方（失う分0）も入る。外し方が1つも無い候補は並べず、skipped_out に入れる。"""
+    req_by_key = {r["key"]: r for r in reqs}
+    lower_map = lower_map or {}
+    lose_scores = lose_scores or {}
+    miss_of = miss_of or (lambda k: table[k]["p_miss"] if k in table else 1.0)
+    providers = deck["providers"]
+    have = set(providers)
+    deck_ids = set(s["card_id"] for s in deck["supports"])
+    deck_names = set(n for s in deck["supports"] for n in s["full_names"])
+    deck_charas = {}
+    for s in deck["supports"]:
+        if s["card"] is not None:
+            deck_charas[card_chara(s["card"])] = s["name"]
+        deck_charas.setdefault(_norm(chara_key(s["csv_name"])), s["name"])
+    # 外し方: デッキの各サポカ（固定は除く。6枚より少なければ空き枠も）
+    all_options = []
+    if len(deck["supports"]) < DECK_SIZE:
+        all_options.append((None, set()))
+    for i, sup in enumerate(deck["supports"]):
+        if sup.get("fixed"):
+            continue
+        all_options.append((i, set(k for k, p in providers.items() if p["cards"] == {i} and not p["other"])))
+    results = []
+    for card in cards:
+        if card_types and card["type"] not in card_types:
+            continue
+        cid = str(card["id"])
+        if cid in deck_ids or card["name"] in deck_names or is_trainee_card(card, trainee_chara):
+            continue
+        lb = owned.get(cid)
+        level = card_level(card, lb)
+        gained = []
+        for key, (weight, via) in _skill_keys(level["hint_skills"], req_by_key, lower_map, gold_lower_weight).items():
+            if key in have:
+                continue
+            req = req_by_key[key]
+            p_miss = table[key]["p_miss"]
+            gained.append({"key": key, "skill": req["skill"], "score": req["score"], "p_miss": p_miss,
+                           "weight": weight, "via": via, "value": weight * p_miss * req["score"]})
+        if not gained:
+            continue
+        gained.sort(key=lambda m: -m["value"])
+        gain = sum(m["value"] for m in gained)
+        options = [(i, keys) for i, keys in all_options
+                   if i is None or not same_type or deck["supports"][i].get("type") == card["type"]]
+        if not options:
+            if skipped_out is not None:
+                skipped_out.append({"name": card["name"], "type": card["type"]})
+            continue
+        cover = _cover_keys(level["hint_skills"], lower_map)
+        tried = []
+        for index, lost_keys in options:
+            scored, unscored = _lost_items(lost_keys - cover, providers, lose_scores, miss_of)
+            lose = sum(m["value"] for m in scored)
+            tried.append({"index": index, "name": EMPTY_SLOT if index is None else deck["supports"][index]["name"],
+                          "lose": lose, "diff": gain - lose, "lost": scored, "lost_unscored": unscored})
+        best = max(tried, key=lambda t: round(t["diff"], 12))  # 同じなら先の外し方（空き枠 → スロットの順）
+        same = deck_charas.get(card_chara(card), "")
+        results.append({
+            "card_id": cid, "name": card["name"], "type": card["type"], "rarity": card["rarity_label"],
+            "limit_break": level["limit_break"], "lb_from": "持っている凸" if lb is not None else "最大の凸",
+            "owned": cid in owned, "in_deck": False,
+            "gain": gain, "lose": best["lose"], "score": best["diff"], "remove": best["name"],
+            "matched": gained, "lost": best["lost"], "lost_unscored": best["lost_unscored"],
+            "others": [{"name": t["name"], "diff": t["diff"]} for t in sorted(tried, key=lambda t: -t["diff"]) if t is not best],
+            "same_chara_in_deck": same,
+        })
+    rarity_order = {"SSR": 0, "SR": 1, "R": 2}
+    results.sort(key=lambda r: (-round(r["score"], 12), not r["owned"], rarity_order.get(r["rarity"], 3), r["card_id"]))
+    return results
+
+
+def trainee_card_names(cards, trainee_chara, card_types=None):
+    """育成ウマ娘と同じキャラなので候補から外したサポカの名前（card_types の絞り込みの後）。"""
+    return [c["name"] for c in cards or []
+            if (not card_types or c["type"] in card_types) and is_trainee_card(c, trainee_chara)]
+
+
 def star_scores(individuals, reqs, scenario_score=None):
     """因子（個体）ごとの Σ 点数 × ★（シナリオ因子の★3は4として数える）。高い順。
     ユーザーの因子 Bot の評価点（管理用シートの数式）と同じ式。点数は reqs（点数を付ける要件）から引く。
     緑（継承固有）は数えない（Bot の表でも 0 点）。祖が引けていない個体は本人の因子だけで数える。
-    scenario_score: 名前ごとの行が無いシナリオ因子に使う点数（CSV の「シナリオ因子」の行。2026-12-17 ユーザー「288 で数える」）。"""
+    scenario_score: 名前ごとの行が無いシナリオ因子に使う点数（CSV の「シナリオ因子」の行）。"""
     score_by_key = {r["key"]: r for r in reqs}
     results = []
     for ind in individuals:
@@ -712,15 +1001,6 @@ def _skill_keys(names, req_by_key, lower_map, gold_lower_weight):
     return out
 
 
-def _find_card(cards, ref):
-    """サポカを ID か名前（完全一致）で探す。"""
-    ref = str(ref)
-    for card in cards:
-        if str(card["id"]) == ref or card["name"] == ref:
-            return card
-    raise PlanError("farm の fixed にある「%s」がサポカに見つかりません。uma_data.py search card で ID か正式名を確かめてください。" % ref)
-
-
 def add_card_extra_skills(cards, extra):
     """サポカのスキル欄に、本人が入れたスキルを足した写しを返す（元の cards は変えない）。
     元の umasim（mee1080）のサポカのデータには金スキル（連続イベントなど）が入っていないので、
@@ -764,15 +1044,6 @@ def lineage_map(skills):
     return out
 
 
-def _find_card(cards, ref):
-    """サポカを ID か名前（完全一致）で探す。"""
-    ref = str(ref)
-    for card in cards:
-        if str(card["id"]) == ref or card["name"] == ref:
-            return card
-    raise PlanError("farm の fixed にある「%s」がサポカに見つかりません。uma_data.py search card で ID か正式名を確かめてください。" % ref)
-
-
 def ancestor_counts(farm_parent_a, farm_parent_b):
     """周回の親の組（親と祖の6人）で、因子（白・緑・シナリオなど名前で）を持つ人数。キー → 人数（1人1回）。"""
     counts = {}
@@ -783,13 +1054,14 @@ def ancestor_counts(farm_parent_a, farm_parent_b):
 
 
 def farm_plan(cards, charas, reqs, table, owned, lineage, opts, ancestors=None):
-    """因子周回のデッキ（貪欲に1枚ずつ）と、周回の育成ウマ娘の案。
-    opts: size（枚数。既定 6）・fixed（先に入れるサポカの ID か名前）・owned_only（持っているサポカだけ）・
-          card_types（タイプで絞る）・top（育成ウマ娘と残りの候補の数。既定 10）。
+    """因子周回で使えそうなサポカの上位（1枚ずつの値の順）と、周回の育成ウマ娘の案。
+    デッキ（6枚の組）は作らない。人が組むときの材料として、カード1枚だけで取れる系統の値の大きい順に並べる。
+    opts: top_cards（出す枚数。既定 30）・owned_only（持っているサポカだけ）・card_types（タイプで絞る）・
+          top（育成ウマ娘の数。既定 10）。古い入力の size・fixed は使わない（無視する）。
     ancestors: 周回の親と祖6人で、その因子を持つ人数（ancestor_counts）。無ければ 0 人。"""
     req_by_key = {r["key"]: r for r in reqs}
     ancestors = ancestors or {}
-    size = int(opts.get("size", 6))
+    top_cards = int(opts.get("top_cards", FARM_TOP_CARDS))
     top = int(opts.get("top", 10))
     types = opts.get("card_types")
     owned_only = bool(opts.get("owned_only"))
@@ -802,13 +1074,6 @@ def farm_plan(cards, charas, reqs, table, owned, lineage, opts, ancestors=None):
             bkey = skill_key(base)
             if bkey in req_by_key:
                 out.setdefault(bkey, {}).setdefault(form, name)
-        return out
-
-    def merge(a, b):
-        out = {k: dict(v) for k, v in a.items()}
-        for k, v in b.items():
-            for form, name in v.items():
-                out.setdefault(k, {}).setdefault(form, name)
         return out
 
     def rate_of(bkey, forms):
@@ -828,83 +1093,47 @@ def farm_plan(cards, charas, reqs, table, owned, lineage, opts, ancestors=None):
         r = req_by_key[bkey]
         return r["score"] * table[bkey]["p_miss"] * rate, rate, form
 
-    def gain_of(have, extra):
-        """have に extra を足したときの、系統の値の合計の増え方と、値が増えた系統。"""
-        after = merge(have, extra)
+    def alone_value(all_forms):
+        """そのカード（か育成ウマ娘）1つだけで取れる系統の値の合計と、値の出た系統（値の大きい順）。"""
         new = []
         total = 0.0
-        for bkey, forms in after.items():
-            v_new, rate, form = value_of(bkey, forms)
-            v_old = value_of(bkey, have[bkey])[0] if bkey in have else 0.0
-            if v_new - v_old > 1e-12:
+        for bkey, forms in all_forms.items():
+            v, rate, form = value_of(bkey, forms)
+            if v > 1e-12:
                 via = forms.get(form, "")
                 new.append({"key": bkey, "skill": req_by_key[bkey]["skill"], "via": "" if form == "白" else via,
-                            "form": form, "rate": rate, "value": v_new - v_old})
-                total += v_new - v_old
+                            "form": form, "rate": rate, "value": v})
+                total += v
         new.sort(key=lambda m: -m["value"])
-        return total, new, after
+        return total, new
 
-    def card_entry(card, fixed=False):
+    def card_entry(card):
         cid = str(card["id"])
         lb = owned.get(cid)
         level = card_level(card, lb)
+        g, new = alone_value(forms_of(level["hint_skills"]))
         return {"card_id": cid, "name": card["name"], "type": card["type"], "rarity": card["rarity_label"],
                 "limit_break": level["limit_break"], "lb_from": "持っている凸" if lb is not None else "最大の凸",
-                "owned": cid in owned, "fixed": fixed, "forms": forms_of(level["hint_skills"])}
+                "owned": cid in owned, "value": g, "new": new}
 
     rarity_order = {"SSR": 0, "SR": 1, "R": 2}
-
-    def rank_key(entry, g):
-        return (-round(g, 12), not entry["owned"], rarity_order.get(entry["rarity"], 3), entry["card_id"])
-
-    pool = [card_entry(c) for c in cards
-            if (not types or c["type"] in types) and (not owned_only or str(c["id"]) in owned)]
-    have = {}
-    picks = []
-    for ref in opts.get("fixed") or []:
-        entry = card_entry(_find_card(cards, ref), fixed=True)
-        g, new, have = gain_of(have, entry["forms"])
-        picks.append(dict(entry, gain=g, new=new))
-    picked_ids = set(e["card_id"] for e in picks)
-    while len(picks) < size:
-        best = None
-        for entry in pool:
-            if entry["card_id"] in picked_ids:
-                continue
-            g, new, after = gain_of(have, entry["forms"])
-            if g > 1e-12 and (best is None or rank_key(entry, g) < best[0]):
-                best = (rank_key(entry, g), entry, g, new, after)
-        if best is None:
-            break
-        _, entry, g, new, have = best
-        picks.append(dict(entry, gain=g, new=new))
-        picked_ids.add(entry["card_id"])
-    # デッキができたあとに、まだ足せるカード（入れ替えの目安）
-    alternatives = []
-    for entry in pool:
-        if entry["card_id"] in picked_ids:
-            continue
-        g, new, _ = gain_of(have, entry["forms"])
-        if g > 1e-12:
-            alternatives.append(dict(entry, gain=g, new=new))
-    alternatives.sort(key=lambda e: rank_key(e, e["gain"]))
-    # 周回の育成ウマ娘: 所持スキル（いちばん上のレアリティ・覚醒Lv）をデッキに足したときの増え方
+    entries = [card_entry(c) for c in cards
+               if (not types or c["type"] in types) and (not owned_only or str(c["id"]) in owned)]
+    # 値の大きい順。同じなら持っているカード → レア度の高い順 → ID の順（並びを決めるだけで、表には出さない）
+    entries = [e for e in entries if e["value"] > 1e-12]
+    entries.sort(key=lambda e: (-round(e["value"], 12), not e["owned"], rarity_order.get(e["rarity"], 3), e["card_id"]))
+    # 周回の育成ウマ娘: 所持スキル（いちばん上のレアリティ・覚醒Lv）だけで取れる系統の値
     chara_rows = []
     for outfit in charas or []:
         if not outfit.get("variants"):
             continue
         variant = max(outfit["variants"], key=lambda v: (v["rarity"], v["rank"]))
-        g, new, _ = gain_of(have, forms_of(variant["skills"]))
+        g, new = alone_value(forms_of(variant["skills"]))
         if g > 1e-12:
             chara_rows.append({"name": outfit["name"], "gain": g, "new": new})
     chara_rows.sort(key=lambda r: (-round(r["gain"], 12), r["name"]))
-    covered = sum(value_of(k, f)[0] for k, f in have.items())
-    # 要件全体の上限の目安: どの系統も金（40%）で取れたときの値
-    ceiling = sum(r["score"] * table[r["key"]]["p_miss"] * min(1.0, FACTOR_RATE["金"] * FACTOR_ANCESTOR_BONUS ** ancestors.get(r["key"], 0))
-                  for r in reqs if r["score"] > 0)
-    return {"picks": picks, "alternatives": alternatives[:top], "charas": chara_rows[:top],
-            "covered_value": covered, "all_value": ceiling, "size": size,
-            "ancestors_used": bool(ancestors)}
+    return {"cards": entries[:top_cards], "cards_total": len(entries), "charas": chara_rows[:top],
+            "top_cards": top_cards, "ancestors_used": bool(ancestors)}
 
 
 def total_value(reqs, table):
@@ -973,8 +1202,7 @@ def stale_note(checked, today, stale_days):
 
 
 # ---------------------------------------------------------------------------
-# 個体の呼び方（2026-12-19 ユーザー「自分の○○因子 ＋ ○○さんの○○因子 みたいな表示が良い」
-#   →「「○○因子」には、キャラ名と赤因子の名前を使うのがいいかもしれない。」）
+# 個体の呼び方（「自分の○○因子 ＋ ○○さんの○○因子」の形。「○○因子」には、キャラ名と赤因子の名前を使う）
 # ---------------------------------------------------------------------------
 # 「○行目」「個体ID」でなく、「自分のキャラA（長距離因子）」「<名前>さんのキャラC（芝因子）」の形で出す。
 # キャラ名は衣装を外した名前。赤因子は、その個体の本人の赤因子のうち★がいちばん多いもの（同じ★なら読んだ順）。
@@ -1189,7 +1417,7 @@ def prepare(config, root, cards=None, skills=None, charas=None):
             cards = []
     # 連続イベントの金など、umasim のスキル欄に無いスキルを本人の入力で足す
     cards = add_card_extra_skills(cards, config.get("card_extra_skills"))
-    # 技能試験の 1 SP あたりの点数の方式（入力の exam_efficiency。2026-12-19 ユーザー）: 点数を、因子で付くヒント Lv で
+    # 技能試験の 1 SP あたりの点数の方式（入力の exam_efficiency）: 点数を、因子で付くヒント Lv で
     # 取ったときの値（技能試験の点 − 基準の効率 × 消費 SP）に置き換える。計算は scripts/exam_efficiency.py
     exam_info = None
     if config.get("exam_efficiency") not in (None, False):  # {} や true は既定のまま使う
@@ -1199,9 +1427,9 @@ def prepare(config, root, cards=None, skills=None, charas=None):
             reqs_all, exam_info = exam_efficiency.apply_to_requirements(reqs_all, config["exam_efficiency"], exam_skills)
         except exam_efficiency.ExamError as e:
             raise PlanError("exam_efficiency: %s" % e)
-    # 金（rare）は因子で継承できない（2026-12-16 ユーザー）。技能試験の全スキルの点の CSV に金があっても点数にしない
+    # 金（rare）は因子で継承できない。技能試験の全スキルの点の CSV に金があっても点数にしない
     rare_keys = set(skill_key(sk["name"]) for sk in skills or [] if sk.get("rarity") == "rare")
-    # 継承進化固有があるスキルの名前（親に置くと継承固有の代わりに継承進化固有になる。2026-12-19 本人）。
+    # 継承進化固有があるスキルの名前（親に置くと継承固有の代わりに継承進化固有になる）。
     # 入力の inherit_evo_names が優先。無ければ umasim のデータから引く（データが無ければ空で、そう報告する）
     evo_note = ""
     if config.get("inherit_evo_names") is not None:
@@ -1217,10 +1445,26 @@ def prepare(config, root, cards=None, skills=None, charas=None):
         evo_keys = set(skill_key(n) for n in uma_data.inherit_evo_names(evo_skills))
     deck_keys = set()
     deck_ids = set()
+    deck = None
+    settings = {}
     if config.get("deck_csv"):
         parsed = uma_checker_csv.load(resolve(root, config["deck_csv"]), root)
         deck_keys = set(skill_key(s["name"]) for s in uma_checker_csv.deck_skills(parsed))
         deck_ids = set(str(s["card_id"]) for s in parsed["supports"] if s["card_id"])
+        deck = build_deck(parsed, cards)
+        settings = parsed["settings"]
+        left = apply_deck_fixed(deck, config.get("deck_fixed"))
+        if left:
+            raise PlanError("deck_fixed の「%s」がデッキ（deck_csv）のサポカに見つかりません。サポカの ID・正式名・キャラ名のどれかで"
+                            "書いてください（デッキのサポカ: %s）。" % ("」「".join(left), "・".join(s["name"] for s in deck["supports"])))
+    # 育成ウマ娘のキャラ（同じキャラのサポカは本育成のデッキに入れられない）
+    trainee_chara, trainee_from = resolve_trainee_chara(config, settings, charas)
+    # 入れ替えの比較で、外すサポカから失う組のスキルの点数（入力の deck_skill_scores。列 スキル,点数）
+    deck_scores = {}
+    if config.get("deck_skill_scores"):
+        for r in load_requirements(config["deck_skill_scores"], root):
+            if r["score"] is not None and r["score"] > 0:
+                deck_scores[skill_key(r["skill"])] = {"skill": r["skill"], "score": r["score"], "from": "組のスキルの点数"}
     reqs, skipped = [], []
     seen = set()
     scenario_score = None
@@ -1235,7 +1479,7 @@ def prepare(config, root, cards=None, skills=None, charas=None):
             continue
         seen.add(key)
         if r.get("own_source"):
-            # 技能試験: サポカ・育成ウマ娘・シナリオで取れるスキルは、因子の点数にしない（2026-12-17 ユーザー）
+            # 技能試験: サポカ・育成ウマ娘・シナリオで取れるスキルは、因子の点数にしない
             skipped.append(dict(r, reason=OWN_SOURCE_REASON))
         elif key in rare_keys:
             skipped.append(dict(r, reason=GOLD_REASON))
@@ -1244,7 +1488,7 @@ def prepare(config, root, cards=None, skills=None, charas=None):
         elif r["score"] <= 0:
             skipped.append(dict(r, reason="点数が0以下"))
         else:
-            # デッキで取れる（予算に入らず因子に回した）スキルも、継承率とレンタルの点数には入れる（2026-12-15 ユーザー）。
+            # デッキで取れる（予算に入らず因子に回した）スキルも、継承率とレンタルの点数には入れる。
             # サポカ提案だけは、既定でこの印のスキルを外す（デッキで既にヒントがあるため）
             reqs.append(dict(r, key=key, deck=key in deck_keys, evo_on_parent=key in evo_keys))
     individuals = load_individuals(root, config.get("inventory", []), config.get("server_sheets", []), config.get("my_names") or [])
@@ -1267,6 +1511,15 @@ def prepare(config, root, cards=None, skills=None, charas=None):
     # サポカ提案に使う要件: exclude_deck_skills（既定 true）なら、デッキで取れるスキルを外す
     exclude_deck = config.get("exclude_deck_skills", True)
     card_reqs = [r for r in reqs if not (exclude_deck and r["deck"])]
+    # 失う分の点数: 組のスキルの点数（deck_skill_scores）＞ 要件の点数（点数を付ける要件と、前提の編成で取れる・金で外した行のうち
+    # 点数が正のもの。外した行は因子の点数にしないだけで、デッキから取れなくなれば点数ぶん失う）
+    lose_scores = {}
+    for r in skipped:
+        if r.get("reason") in (OWN_SOURCE_REASON, GOLD_REASON) and r.get("score") is not None and r["score"] > 0:
+            lose_scores.setdefault(skill_key(r["skill"]), {"skill": r["skill"], "score": r["score"], "from": "要件の点数"})
+    for r in reqs:
+        lose_scores[r["key"]] = {"skill": r["skill"], "score": r["score"], "from": "要件の点数"}
+    lose_scores.update(deck_scores)
     parent_a, parent_b = pick("parent_a"), pick("parent_b")
     check_parent_pair(parent_a, parent_b, "parent_a と parent_b")
     farm_keys = ((config.get("farm") or {}).get("parents") or []) if isinstance(config.get("farm"), dict) else []
@@ -1275,7 +1528,8 @@ def prepare(config, root, cards=None, skills=None, charas=None):
     return {"reqs": reqs, "card_reqs": card_reqs, "skipped": skipped, "individuals": individuals, "parent_a": parent_a,
             "parent_b": parent_b, "deck_ids": deck_ids, "cards": cards, "lower_map": gold_lower_map(skills),
             "scenario_score": scenario_score, "charas": charas or [], "lineage": lineage_map(skills), "evo_note": evo_note,
-            "exam_info": exam_info,
+            "exam_info": exam_info, "deck": deck, "trainee_chara": trainee_chara, "trainee_from": trainee_from,
+            "deck_scores_given": bool(config.get("deck_skill_scores")), "lose_scores": lose_scores, "evo_keys": evo_keys,
             "farm_parents": [pick_key(k) for k in ((config.get("farm") or {}).get("parents") or [])
                              ] if isinstance(config.get("farm"), dict) else []}
 
@@ -1301,7 +1555,7 @@ def check_parent_pair(a, b, what):
 
 def ability_slots(value):
     """入力の ability から、相性アビリティのある枠の集合を作る。
-    省いたとき・true・「あり」は全枠あり（既定。2026-12-19 ユーザー「相性アビリティはデフォルトでONです」）。
+    省いたとき・true・「あり」は全枠あり（既定）。
     false・「なし」は全枠なし。枠の名前の一覧なら、その枠だけ。"""
     if value is None or value is True or value in ("あり", "有り"):
         return set(SLOTS)
@@ -1415,6 +1669,46 @@ def calc_scenario(config, prep, root):
     return sc, calc_for, ""
 
 
+def card_suggestions(config, prep, table, owned, slots, sc):
+    """本育成のサポカ提案。デッキ（deck_csv）があれば入れ替えの比較（swap_cards）、無ければ足し算（suggest_cards）。
+    戻り値は (候補の一覧, 比べ方の情報)。"""
+    trainee = prep.get("trainee_chara")
+    card_types = config.get("card_types")
+    weight = float(config.get("gold_lower_weight", 1))
+    info = {"mode": "add", "trainee_chara": trainee, "trainee_from": prep.get("trainee_from", ""),
+            "excluded_trainee": trainee_card_names(prep["cards"], trainee, card_types), "notes": []}
+    if not trainee:
+        info["notes"].append("育成ウマ娘が分からない（入力の trainee も uma-checker の CSV の育成ウマ娘も無い）ので、"
+                             "育成ウマ娘と同じキャラのサポカを候補から外していない")
+    deck = prep.get("deck")
+    if not deck:
+        if config.get("deck_skill_scores") or config.get("deck_fixed"):
+            info["notes"].append("deck_csv が無いので、deck_skill_scores・deck_fixed は使っていない")
+        return suggest_cards(prep["cards"], prep["card_reqs"], table, owned, prep["deck_ids"], prep["lower_map"],
+                             weight, card_types, trainee), info
+    evo_keys = prep.get("evo_keys") or set()
+    cache = {}
+
+    def miss_of(key):
+        if key in table:
+            return table[key]["p_miss"]
+        if key not in cache:
+            cache[key] = skill_inheritance(slots, key, sc["affinity"], sc["ability"], key in evo_keys)["p_miss"]
+        return cache[key]
+
+    same_type = config.get("swap_same_type", True) is not False
+    no_option = []
+    results = swap_cards(prep["cards"], prep["reqs"], table, owned, deck, prep["lower_map"], weight, card_types, trainee,
+                         prep["lose_scores"], miss_of, same_type, no_option)
+    info.update({"mode": "swap", "same_type": same_type, "no_option": no_option,
+                 "deck_scores_given": prep.get("deck_scores_given", False),
+                 "fixed": [{"name": s["name"], "why": s["fixed"]} for s in deck["supports"] if s.get("fixed")],
+                 "untyped": [s["name"] for s in deck["supports"] if not s.get("type")],
+                 "unmatched_sources": deck["unmatched_sources"],
+                 "losses": deck_losses(deck, prep["lose_scores"], miss_of)})
+    return results, info
+
+
 def run(config, root, cards=None, today=None, skills=None, charas=None):
     """入力の JSON（辞書）から全部を計算して、結果の辞書を返す。"""
     prep = prepare(config, root, cards, skills, charas)
@@ -1448,9 +1742,9 @@ def run(config, root, cards=None, today=None, skills=None, charas=None):
     for sc in scenarios:
         slots = pair_slots(prep["parent_a"], prep["parent_b"])
         table = inheritance_table(slots, reqs, sc["affinity"], sc["ability"])
+        card_info = None
         if config.get("suggest_cards", True):
-            card_results = suggest_cards(prep["cards"], prep["card_reqs"], table, owned, prep["deck_ids"], prep["lower_map"],
-                                         float(config.get("gold_lower_weight", 1)), config.get("card_types"))
+            card_results, card_info = card_suggestions(config, prep, table, owned, slots, sc)
         else:
             card_results = []
         farm = None
@@ -1476,7 +1770,8 @@ def run(config, root, cards=None, today=None, skills=None, charas=None):
             except factor_aptitude.AptitudeError as e:
                 raise PlanError("aptitude: %s" % e)
         out["scenarios"].append({"scenario": sc, "table": table, "total_miss_value": total_value(reqs, table),
-                                 "cards": card_results, "rentals": rentals, "farm": farm, "aptitude": aptitude})
+                                 "cards": card_results, "card_info": card_info, "rentals": rentals, "farm": farm,
+                                 "aptitude": aptitude})
     return out
 
 
@@ -1517,35 +1812,106 @@ def _matched_text(m):
 
 
 def _farm_markdown(farm):
-    """因子周回のデッキと育成ウマ娘の案の Markdown。"""
+    """因子周回の使えそうなサポカ（上位30枚）と育成ウマ娘の案の Markdown。サポカの ID は出さない。"""
     def new_text(new):
-        return "、".join(_matched_text(m) for m in new[:6]) + ("ほか %d" % (len(new) - 6) if len(new) > 6 else "")
-    out = ["### 因子周回のデッキの案（%d 枚まで・1枚ずつ足す）" % farm["size"], "",
-           "系統の値 = 点数(○) × 今の組で継承できない確率 × 白因子が付く確率（○ 20%・◎ 25%（○も取れるとき）・金 40%、"
-           "周回の親と祖6人のうち同じ因子を持つ1人につき ×1.1）。カードは、系統の値の合計がいちばん増えるものから足す。"
-           "金はヒントがあれば取れるとみなした（下位のヒントが要るかは未確認）。凸によるヒントの出やすさ・相性値・適性・SP の予算は見ていない。"
-           + ("周回の親の組を入れて人数を数えた。" if farm.get("ancestors_used") else "周回の親の組が入力に無いので、人数は 0 として数えた。"), ""]
-    rows = []
-    for i, e in enumerate(farm["picks"], 1):
-        marks = "・".join(m for m, f in (("先に指定", e["fixed"]), ("持っている", e["owned"])) if f)
-        rows.append([i, e["name"], e["type"], "%d（%s）" % (e["limit_break"], e["lb_from"]), "%.4g" % e["gain"],
-                     new_text(e["new"]) or "なし", marks])
-    out.append(md_table(["順", "サポカ", "タイプ", "凸", "足される値", "新しく取れるスキル（値）", "印"], rows)
-               if rows else "足せるサポカはありません。")
-    out += ["", "このデッキで取れる値: %.4g ／ 全部の系統を金で取れたときの値（上限の目安）: %.4g" % (farm["covered_value"], farm["all_value"]), ""]
-    if farm["alternatives"]:
-        rows = [[i, e["name"], e["type"], "%.4g" % e["gain"], new_text(e["new"])] for i, e in enumerate(farm["alternatives"], 1)]
-        out += ["#### このデッキにまだ足せるサポカ（入れ替えの目安）", "",
-                md_table(["順", "サポカ", "タイプ", "足される値", "新しく取れるスキル（値）"], rows), ""]
-    out += ["### 因子周回の育成ウマ娘（デッキで取れないスキルを所持スキルで足す）", "",
+        """取れる狙い（値の大きい順に6つまで。金経由は「金名→下位」）。割合と値は表に出さない。"""
+        names = ["%s→%s" % (m["via"], m["skill"]) if m.get("via") else m["skill"] for m in new[:6]]
+        return "、".join(names) + ("ほか %d" % (len(new) - 6) if len(new) > 6 else "")
+    shown = len(farm["cards"])
+    out = ["### 因子周回で使えそうなサポカ（値の大きい順の上位 %d 枚）" % shown, "",
+           "値 = そのカード1枚だけで取れる狙いの値の合計（組み合わせは見ていない。計算の詳細は factor-plan の SKILL.md）。", ""]
+    rows = [[e["name"], e["type"], "%.4g" % e["value"], new_text(e["new"])] for e in farm["cards"]]
+    out.append(md_table(["サポカ", "タイプ", "値", "取れる狙いのヒント"], rows) if rows else "使えそうなサポカはありません。")
+    if farm.get("cards_total", shown) > shown:
+        out += ["", "値の出るカードは全部で %d 枚（残りは CSV の .周回.csv）。" % farm["cards_total"]]
+    out += ["", "### 因子周回の育成ウマ娘（所持スキルで取れる値）", "",
             "所持スキルは、いちばん上のレアリティ・覚醒Lv のもの。相性値は本人の値で確かめる（ここでは見ていない）。", ""]
     rows = [[i, r["name"], "%.4g" % r["gain"], new_text(r["new"])] for i, r in enumerate(farm["charas"], 1)]
-    out += [md_table(["順", "育成ウマ娘", "足される値", "新しく取れるスキル（値）"], rows) if rows
-            else "デッキで取れないスキルを足せる育成ウマ娘はいません。", ""]
+    out += [md_table(["順", "育成ウマ娘", "値", "取れる狙いのヒント"], rows) if rows
+            else "所持スキルで値の出る育成ウマ娘はいません。", ""]
     return out
 
 
 SKILL_HEADERS = ["スキル", "点数", "与える実体（枠・種類★）", "1回以上継承できる確率", "継承できない確率", "継承で付くヒント Lv の期待値"]
+
+
+def _lost_text(c):
+    """失うスキルの表示（点数のある分と、点数の無い分の数）。"""
+    parts = ["%s（%.4g）" % (m["skill"], m["value"]) for m in c["lost"]]
+    if c.get("lost_unscored"):
+        parts.append("点数なし %d 本" % len(c["lost_unscored"]))
+    return "、".join(parts) or "なし"
+
+
+def _cards_markdown(sres, config, top):
+    """おすすめのサポカの節（入れ替えの比較か足し算か）。"""
+    info = sres.get("card_info") or {"mode": "add", "notes": [], "excluded_trainee": []}
+    out = []
+    common = []
+    if info.get("excluded_trainee"):
+        common.append("育成ウマ娘（%s）と同じキャラのサポカは本育成のデッキに入れられないので、候補から外した: %s"
+                      % (info["trainee_chara"], "・".join(info["excluded_trainee"])))
+    common += info.get("notes") or []
+    if config.get("card_types"):
+        common.append("候補のタイプ: %s だけ" % "・".join(config["card_types"]))
+    if info["mode"] == "swap":
+        out += ["### おすすめのサポカ（本育成のデッキとの入れ替えの比較。上位 %d）" % top, "",
+                "- デッキ（deck_csv）のサポカを1枚外して候補を入れたときの **差 = 得る分 − 失う分** を、候補ごとに差がいちばん大きい外し方で並べた（差の順）。",
+                "- 得る分 = 候補のスキル欄にあり、今のデッキ（育成ウマ娘・シナリオを含む）では取れない要件のスキルの Σ 継承できない確率 × 点数"
+                "（金は下位の白として数える。「金名→下位」の形で表示）。",
+                "- 失う分 = 外すカードがデッキの中で唯一の出どころだったスキル（uma-checker の CSV の出どころの列。育成ウマ娘・シナリオ・"
+                "ほかのカード・候補から取れるものは失わない）の Σ 継承できない確率 × 点数。外すカードと候補の両方にあるスキルは、"
+                "得る分にも失う分にも入れていない。",
+                "- 失う分の点数: " + ("組のスキルは入力の deck_skill_scores の点数、それ以外は因子要件の点数。" if info.get("deck_scores_given")
+                                   else "入力の deck_skill_scores（組のスキルの点数）が無いので、因子要件の点数だけ。") +
+                "点数の無いスキルは失う分0として数えた（表の「点数なし」）。",
+                "- 入れ替えの相手: " + ("候補と同じタイプのカードだけ（umasim のサポカのデータのタイプ。入力の swap_same_type: false で外せる）。"
+                                      if info.get("same_type") else "タイプを問わない（入力の swap_same_type: false）。")
+                + ("デッキが6枚より少ないので、空き枠に入れる外し方（失う分0）も比べた。" if any(
+                    c["remove"] == EMPTY_SLOT for c in sres["cards"]) else "")]
+        for f in info.get("fixed") or []:
+            out.append("- 固定（外さない）: %s（%s）" % (f["name"], f["why"]))
+        if info.get("same_type") and info.get("untyped"):
+            out.append("- タイプが分からない（umasim のデータに無い）ので入れ替えの相手にしていないカード: " + "・".join(info["untyped"]))
+        if info.get("no_option"):
+            out.append("- 同じタイプの入れ替えの相手がデッキに無い（固定を除く）ので並べなかった候補: %d 枚（タイプ: %s）" % (
+                len(info["no_option"]), "・".join(sorted(set(x["type"] for x in info["no_option"])))))
+        if info.get("unmatched_sources"):
+            out.append("- デッキのサポカに当てはまらない出どころ（失わないものとして数えた）: " + "・".join(info["unmatched_sources"]))
+        out += ["- " + t for t in common]
+        out.append("")
+        rows = []
+        for i, c in enumerate(sres["cards"][:top], 1):
+            marks = "・".join(m for m in ("持っている" if c["owned"] else "",
+                                          "デッキに同じキャラ（%s）" % c["same_chara_in_deck"] if c.get("same_chara_in_deck") else "") if m)
+            rows.append([i, c["name"], c["type"], c["rarity"], "%d（%s）" % (c["limit_break"], c["lb_from"]), c["remove"],
+                         "%.4g" % c["gain"], "%.4g" % c["lose"], "%.4g" % c["score"],
+                         "、".join(_matched_text(m) for m in c["matched"]), _lost_text(c), marks])
+        out.append(md_table(["順", "候補", "タイプ", "レア", "凸", "外すカード", "得る分", "失う分", "差", "得るスキル（P_miss×点数）",
+                             "失うスキル（P_miss×点数）", "印"], rows) if rows else "得る分のある候補はありません。")
+        losses = info.get("losses") or []
+        if losses:
+            out += ["", "#### デッキの各カードを外したときに失う分（候補で補えるものを引く前）", ""]
+            out.append(md_table(["カード", "タイプ", "固定", "失う分", "失うスキル（P_miss×点数）"],
+                                [[l["name"], l["type"] or "不明", l["fixed"] or "", "%.4g" % l["lose"], _lost_text(l)] for l in losses]))
+        out += ["", "数えていないもの: " + SWAP_NOT_COUNTED + "。サポカのスキル欄は、ヒントとイベントで得るスキルを区別していない（umasim のデータ）。", ""]
+        return out
+    out += ["### おすすめのサポカ（足し算。上位 %d。この組で埋まらないぶんを補う）" % top, "",
+            "- **入れ替えの比較ではない（デッキが無い）。** 点数 = Σ 継承できない確率 × 点数を足しただけで、デッキから外すカードで"
+            "取れなくなるスキルを引いていない。デッキ（deck_csv）を渡すと入れ替えの比較になる。"]
+    out += ["- " + t for t in common]
+    out.append("")
+    rows = []
+    for i, c in enumerate(sres["cards"][:top], 1):
+        marks = "・".join(m for m, f in (("持っている", c["owned"]), ("デッキにある", c["in_deck"])) if f)
+        rows.append([i, c["name"], c["type"], c["rarity"], "%d（%s）" % (c["limit_break"], c["lb_from"]),
+                     "%.4g" % c["score"], "、".join(_matched_text(m) for m in c["matched"]), marks])
+    out.append(md_table(["順", "サポカ", "タイプ", "レア", "凸", "点数", "当てはまるスキル（P_miss×点数）", "印"], rows)
+               if rows else "当てはまるサポカはありません。")
+    out += ["", "サポカのスキル欄は、ヒントとイベントで得るスキルを区別していない（umasim のデータ）。"
+            "凸・ヒントの出やすさ・ヒント Lv は点数に入れていない（スキルを持つかどうかだけ）。"
+            "金は下位の白として数える（「金名→下位」の形で表示）。", ""]
+    return out
 
 
 def render_markdown(result, config, top=20, detail_top=3):
@@ -1608,18 +1974,8 @@ def render_markdown(result, config, top=20, detail_top=3):
         out += ["", "### 今の組の継承率（因子化要件のスキルごと）", "",
                 md_table(SKILL_HEADERS, skill_rows(result["requirements"], sres["table"], result["expected_hint_level"])),
                 "", "Σ 点数 × 継承できない確率 = %.4g（小さいほど要件が埋まっている）" % sres["total_miss_value"],
-                "", "### おすすめのサポカ（上位 %d。この組で埋まらないぶんを補う）" % top, ""]
-        rows = []
-        for i, c in enumerate(sres["cards"][:top], 1):
-            marks = "・".join(m for m, f in (("持っている", c["owned"]), ("デッキにある", c["in_deck"])) if f)
-            rows.append([i, c["name"], c["type"], c["rarity"], "%d（%s）" % (c["limit_break"], c["lb_from"]),
-                         "%.4g" % c["score"], "、".join(_matched_text(m) for m in c["matched"]), marks])
-        out.append(md_table(["順", "サポカ", "タイプ", "レア", "凸", "点数", "当てはまるスキル（P_miss×点数）", "印"], rows)
-                   if rows else "当てはまるサポカはありません。")
-        out += ["", "サポカのスキル欄は、ヒントとイベントで得るスキルを区別していない（umasim のデータ）。"
-                "凸・ヒントの出やすさ・ヒント Lv は点数に入れていない（スキルを持つかどうかだけ）。"
-                "金は下位の白として数える（「金名→下位」の形で表示）。"
-                + ("タイプ: %s だけ。" % "・".join(config["card_types"]) if config.get("card_types") else ""), ""]
+                ""]
+        out += _cards_markdown(sres, config, top)
         for group in ("貸せる", "貸せるか未確認", "自分の因子", "共有の因子"):
             items = [r for r in sres["rentals"] if r["group"] == group]
             if group == "共有の因子" and not items:
@@ -1669,27 +2025,39 @@ def write_outputs(result, base):
                                 "" if r.get("exam_sp") is None else r["exam_sp"]])
     with io.open(base + ".サポカ.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["相性値の前提", "順", "サポカID", "サポカ", "タイプ", "レア", "凸", "凸の出どころ", "点数",
-                    "当てはまるスキル", "持っている", "デッキにある"])
+        # 入れ替えの比較（デッキがあるとき）でも足し算（デッキが無いとき）でも同じ列。足し算では 外すカード・失う分・差 が空
+        w.writerow(["相性値の前提", "比べ方", "順", "サポカID", "候補", "タイプ", "レア", "凸", "凸の出どころ", "外すカード",
+                    "得る分", "失う分", "差", "得るスキル", "失うスキル", "点数の無い失うスキル", "ほかの外し方の差",
+                    "持っている", "デッキにある"])
         for sres in result["scenarios"]:
+            swap = (sres.get("card_info") or {}).get("mode") == "swap"
             for i, c in enumerate(sres["cards"], 1):
-                w.writerow([sres["scenario"]["name"], i, c["card_id"], c["name"], c["type"], c["rarity"], c["limit_break"],
-                            c["lb_from"], "%.6f" % c["score"],
-                            " / ".join("%s=%.6f" % (("%s→%s" % (m["via"], m["skill"])) if m.get("via") else m["skill"], m["value"])
-                                       for m in c["matched"]),
-                            "1" if c["owned"] else "", "1" if c["in_deck"] else ""])
+                gained = " / ".join("%s=%.6f" % (("%s→%s" % (m["via"], m["skill"])) if m.get("via") else m["skill"], m["value"])
+                                    for m in c["matched"])
+                if swap:
+                    w.writerow([sres["scenario"]["name"], "入れ替え", i, c["card_id"], c["name"], c["type"], c["rarity"],
+                                c["limit_break"], c["lb_from"], c["remove"], "%.6f" % c["gain"], "%.6f" % c["lose"],
+                                "%.6f" % c["score"], gained,
+                                " / ".join("%s=%.6f" % (m["skill"], m["value"]) for m in c["lost"]),
+                                " / ".join(c["lost_unscored"]),
+                                " / ".join("%s=%.6f" % (o["name"], o["diff"]) for o in c["others"]),
+                                "1" if c["owned"] else "", ""])
+                else:
+                    w.writerow([sres["scenario"]["name"], "足し算（デッキが無い。入れ替えの比較ではない）", i, c["card_id"],
+                                c["name"], c["type"], c["rarity"], c["limit_break"], c["lb_from"], "", "%.6f" % c["score"],
+                                "", "", gained, "", "", "", "1" if c["owned"] else "", "1" if c["in_deck"] else ""])
     if any(s.get("farm") for s in result["scenarios"]):
         with io.open(base + ".周回.csv", "w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["相性値の前提", "欄", "順", "サポカID・育成ウマ娘", "名前", "足される値", "新しく取れるスキル"])
+            w.writerow(["相性値の前提", "欄", "順", "サポカID・育成ウマ娘", "名前", "タイプ", "値", "取れる狙いのヒント"])
             for sres in result["scenarios"]:
                 farm = sres.get("farm")
                 if not farm:
                     continue
-                for label, items in (("デッキ", farm["picks"]), ("まだ足せるサポカ", farm["alternatives"]),
-                                     ("育成ウマ娘", farm["charas"])):
+                for label, items in (("サポカ", farm["cards"]), ("育成ウマ娘", farm["charas"])):
                     for i, e in enumerate(items, 1):
-                        w.writerow([sres["scenario"]["name"], label, i, e.get("card_id", ""), e["name"], "%.6f" % e["gain"],
+                        w.writerow([sres["scenario"]["name"], label, i, e.get("card_id", ""), e["name"], e.get("type", ""),
+                                    "%.6f" % e.get("value", e.get("gain")),
                                     " / ".join("%s=%.6f" % (("%s→%s" % (m["via"], m["skill"])) if m["via"] else m["skill"],
                                                             m["value"]) for m in e["new"])])
     with io.open(base + ".レンタル.csv", "w", encoding="utf-8", newline="") as f:
@@ -1728,9 +2096,9 @@ def write_outputs(result, base):
             "kind": s["scenario"].get("kind"), "from": s["scenario"].get("from", ""), "notes": s["scenario"].get("notes") or [],
             "ability": [x for x in SLOTS if x in s["scenario"]["ability"]], "missing": s["scenario"]["missing"],
             "table": s["table"], "total_miss_value": s["total_miss_value"],
-            "cards": s["cards"][:50],
-            "farm": ({"picks": [{k: e[k] for k in ("card_id", "name", "gain", "new")} for e in s["farm"]["picks"]],
-                      "charas": s["farm"]["charas"], "covered_value": s["farm"]["covered_value"]} if s.get("farm") else None),
+            "cards": s["cards"][:50], "card_info": s.get("card_info"),
+            "farm": ({"cards": [{k: e[k] for k in ("card_id", "name", "type", "value", "new")} for e in s["farm"]["cards"]],
+                      "charas": s["farm"]["charas"]} if s.get("farm") else None),
             "rentals": [{"key": r["candidate"]["key"], "pair": r["pair"], "group": r["group"], "gain": r["gain"],
                          "improved": r["improved"], "stale": r["stale"]} for r in s["rentals"][:50]],
             "aptitude": s.get("aptitude"),

@@ -72,7 +72,8 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(rows["900002"]["name"], "テスト末脚◎")
         self.assertIn("テスト末脚", rows["900002"]["name_note"])
         self.assertEqual(rows["inheritance-unique-1"]["name"], "継承の固有")
-        self.assertIn("データに無い ID", rows["inheritance-unique-1"]["name_note"])
+        # 継承固有の行は、データに無い ID・指定の仕方のメモを付けない（2026-12-20 の指示）
+        self.assertEqual(rows["inheritance-unique-1"]["name_note"], "")
         self.assertIn("データに見つからない", rows["900005"]["name_note"])
 
     def test_summary_and_selections(self):
@@ -228,14 +229,16 @@ class InheritTest(unittest.TestCase):
         with self.assertRaises(uma_checker_csv.CheckerCsvError):
             self.rows(["テスト継承ア:3", "テスト継承ア（継承）:4"])
 
-    def test_placeholder_row_note(self):
+    def test_inherit_row_has_no_note(self):
         parsed = self.parsed()
         row = [s for s in parsed["skills"] if s["id"] == "inheritance-unique-1"][0]
-        self.assertIn("--inherit で指定する", row["name_note"])
-        # データで名前を引き直しても、メモは残る（「データに無い ID」と並ぶ）
+        self.assertEqual(row["name_note"], "")
+        # データで名前を引き直しても、メモは付かない（ほかの「データに無い ID」の行にはメモが付く）
         uma_checker_csv.apply_skill_names(parsed, SKILLS)
-        self.assertIn("--inherit で指定する", row["name_note"])
-        self.assertIn("データに無い ID", row["name_note"])
+        self.assertEqual(row["name_note"], "")
+        text = uma_checker_csv.render_markdown(parsed, uma_checker_csv.acquired_skills(parsed), "取得にしたスキル")
+        self.assertNotIn("--inherit で指定する", text)
+        self.assertNotIn("データに無い ID", text)
 
     def test_markdown_table(self):
         parsed = self.parsed()
@@ -346,13 +349,16 @@ class NewCsvTest(unittest.TestCase):
         key, label, table = uma_checker_csv.inherit_discount(self.parsed)
         self.assertEqual((key, label), ("none", "なし"))
 
-    def test_markdown_shows_gold_choice(self):
+    def test_markdown_hides_gold_choice_and_event_choice(self):
+        # 選択式の金・シナリオのイベントの選択の表は、人が見る一覧に出さない（2026-12-20 の指示）。--json には残る
         uma_checker_csv.apply_skill_names(self.parsed, NEW_SKILLS)
         text = uma_checker_csv.render_markdown(self.parsed, uma_checker_csv.acquired_skills(self.parsed), "取得にしたスキル")
-        self.assertIn("サポカの金の選択", text)
-        self.assertIn("| test-gold-group | [試験服]新サポカ | 910000001 | テスト新金 | 910000001 | ○ | 3 | 200 |", text)
-        # --alt が無いと候補は分からないので、替えた CSV を渡すよう案内する
-        self.assertIn("--alt", text)
+        self.assertNotIn("サポカの金の選択", text)
+        self.assertNotIn("シナリオのイベントの選択", text)
+        self.assertNotIn("test-gold-group", text)
+        self.assertNotIn("test-event", text)
+        self.assertNotIn("choice-a", text)
+        self.assertEqual(self.parsed["gold_choices"][0]["group"], "test-gold-group")
 
 
 # 金の選択だけを替えた CSV の見本（名前・ID は架空）。2026-12-19 に uma-checker の実物の CSV で確かめた形をまねる:
@@ -478,6 +484,242 @@ class GoldChoiceTest(unittest.TestCase):
         other = SAMPLE_GOLD_ALT.replace('"30003","slot3"', '"30009","slot3"')
         report = uma_checker_csv.gold_choice_report(self.main, [("other.csv", uma_checker_csv.parse_text(other))])
         self.assertTrue(any("サポカが違います" in w for w in report["warnings"]))
+
+
+# 育成ウマ娘の所持スキル（2026-12-20）。持ち主の前提: 所持スキルはどれもヒント Lv3 で取れる（覚醒 Lv が 7 まであるキャラは Lv5）。
+# ◎と○は同じヒント Lv。見本の ID・名前・SP は架空（割引は切れ者: Lv0〜5 = 90・80・70・60・55・50%）。
+OWNED_SKILLS = [
+    {"id": "700001", "name": "テスト右回り◎", "rarity": "normal", "group": 7000, "sp": 200},
+    {"id": "700002", "name": "テスト右回り○", "rarity": "normal", "group": 7000, "sp": 90},
+    {"id": "700004", "name": "テスト右回りの鬼", "rarity": "rare", "group": 7000, "sp": 330},
+    {"id": "700011", "name": "テスト覚醒白", "rarity": "normal", "group": 7001, "sp": 150},
+    {"id": "700021", "name": "テスト他人の白", "rarity": "normal", "group": 7002, "sp": 150},
+    {"id": "700041", "name": "テスト直線◎", "rarity": "normal", "group": 7004, "sp": 210},
+    {"id": "700042", "name": "テスト直線○", "rarity": "normal", "group": 7004, "sp": 100},
+    {"id": "700051", "name": "テスト割り切れない金", "rarity": "rare", "group": 7005, "sp": 340},
+]
+
+OWNED_CHARAS = [
+    {"id": 900101, "name": "[試験服]サンプルウマ", "chara_id": 9001, "chara_name": "サンプルウマ", "image_color": "", "variants": [
+        {"rarity": 3, "rank": 1, "skills": ["テスト右回り○"]},
+        # rank が高い状態にだけ増えるスキル（覚醒スキル）も所持スキル
+        {"rarity": 3, "rank": 5, "skills": ["テスト右回り○", "テスト覚醒白", "テスト直線○", "テスト右回りの鬼", "テスト割り切れない金",
+                                           "データに無い名前"]},
+    ]},
+]
+
+OWNED_CSV = "\ufeff" + "\n".join([
+    '"kind","id","value","name","source","hintLevel","requiredSp"',
+    '"setting","knowledge","kiremono","",""," ",""',
+    '"setting","character","900101","[試験服]サンプルウマ","","",""',
+    '"support","30304","slot1","テスト甲","","",""',
+    '"goldChoice","support-30304-event-1390","1381","","","",""',
+    '"scenarioEventChoice","seniorOctLinkChoice","mayano","","","",""',
+    # ◎は所持スキルではないが、○（所持スキル）と同じ group。CSV は Lv1・出どころなし
+    '"skill","700001","1:1:","テスト右回り○","","1","160"',
+    # ○（所持スキル）: CSV は Lv1・出どころなし（持ち主が見せた 右回り○ の形）
+    '"skill","700002","1:1:","テスト右回り○","","1","72"',
+    # 所持スキルの金。CSV は Lv1・出どころなし
+    '"skill","700004","1:1:","テスト右回りの鬼","","1","136"',
+    # 所持スキル。CSV のほうが高い Lv（5）なら、そのまま
+    '"skill","700011","1:5:","テスト覚醒白","テスト甲 [試験服]","5","75"',
+    # 所持スキルではない行は触らない
+    '"skill","700021","1:1:","テスト他人の白","","1","120"',
+    # ◎の出どころが育成ウマ娘のキャラ名だけ・○（所持スキル）が Lv1 の出どころなし
+    '"skill","700041","1:3:","テスト直線○","サンプルウマ","3","126"',
+    '"skill","700042","1:1:","テスト直線○","","1","80"',
+    # 割り戻せない行（135 × 100 が Lv1 の 80% で割り切れない）
+    '"skill","700051","1:1:","テスト割り切れない金","","1","135"',
+    '"skill","inheritance-unique-1","1:3:","継承の固有","","3","120"',
+]) + "\n"
+
+
+def owned_data(charas=None):
+    return {"meta": {"fetched_at": "テスト", "commit": "abcdef1234"}, "skills": OWNED_SKILLS,
+            "charas": OWNED_CHARAS if charas is None else charas}
+
+
+def owned_parsed(text=OWNED_CSV, awakening_max=5, charas=None):
+    parsed = uma_checker_csv.parse_text(text)
+    data = owned_data(charas)
+    uma_checker_csv.apply_skill_names(parsed, data["skills"])
+    uma_checker_csv.apply_owned_skills(parsed, data, awakening_max)
+    return parsed, dict((s["id"], s) for s in parsed["skills"])
+
+
+LABEL = uma_checker_csv.OWNED_SOURCE_LABEL
+
+
+class OwnedSkillsTest(unittest.TestCase):
+    """所持スキルの行は Lv3 と出どころ「育成ウマ娘（所持スキル）」になり、◎と○は同じ Lv になる。"""
+
+    def test_owned_row_becomes_lv3_with_owned_source(self):
+        parsed, rows = owned_parsed()
+        row = rows["700002"]
+        self.assertEqual(row["hint_level"], 3)
+        self.assertEqual(row["sources"], [LABEL])
+        self.assertTrue(row["owned"])
+        # 直す前の値は残す
+        self.assertEqual((row["csv_hint_level"], row["csv_required_sp"], row["csv_sources"]), (1, 72, []))
+        self.assertIn("所持スキル", row["name_note"])
+        self.assertIn("Lv3 で数える", row["name_note"])
+        # 覚醒スキル（高い rank にだけある）・金の所持スキルも同じ
+        self.assertEqual(rows["700004"]["hint_level"], 3)
+        self.assertEqual(rows["700004"]["sources"], [LABEL])
+        self.assertTrue(parsed["owned_skills"]["applied"])
+        self.assertEqual(parsed["owned_skills"]["outfit"], "[試験服]サンプルウマ")
+        self.assertEqual(parsed["owned_skills"]["unresolved"], ["データに無い名前"])
+
+    def test_required_sp_is_recounted_by_the_new_lv(self):
+        _parsed, rows = owned_parsed()
+        # 72（Lv1・80%）→ 素の SP 90 → Lv3 の 60% で 54
+        self.assertEqual(rows["700002"]["required_sp"], 54)
+        self.assertIn("72", rows["700002"]["name_note"])
+        self.assertIn("54", rows["700002"]["name_note"])
+        self.assertIn("uma-checker の画面で確かめる", rows["700002"]["name_note"])
+        # 136（Lv1・80%）→ 素の SP 170 → Lv3 で 102
+        self.assertEqual(rows["700004"]["required_sp"], 102)
+
+    def test_pair_is_aligned_to_the_same_lv(self):
+        _parsed, rows = owned_parsed()
+        # ◎（所持スキルではない）も、同じ group の○（所持スキル）と同じ Lv3。160（Lv1）→ 素の SP 200 → 120
+        self.assertEqual(rows["700001"]["hint_level"], rows["700002"]["hint_level"])
+        self.assertEqual(rows["700001"]["hint_level"], 3)
+        self.assertEqual(rows["700001"]["required_sp"], 120)
+        # ◎の出どころは空のまま（所持スキルの行ではないので足さない）
+        self.assertEqual(rows["700001"]["sources"], [])
+        self.assertEqual(rows["700001"]["owned_kind"], "pair")
+        # 逆向き: ◎が Lv3・出どころがキャラ名だけ、○（所持スキル）が Lv1 → 両方 Lv3、◎の出どころも「育成ウマ娘（所持スキル）」
+        self.assertEqual((rows["700041"]["hint_level"], rows["700042"]["hint_level"]), (3, 3))
+        self.assertEqual(rows["700041"]["sources"], [LABEL])
+        self.assertEqual(rows["700041"]["required_sp"], 126)
+        self.assertEqual(rows["700042"]["required_sp"], 60)
+
+    def test_higher_csv_lv_and_other_rows_are_untouched(self):
+        _parsed, rows = owned_parsed()
+        # CSV が Lv5 の所持スキルは Lv5 のまま、SP もそのまま。もとの出どころも残し、所持スキルの出どころを足す
+        self.assertEqual((rows["700011"]["hint_level"], rows["700011"]["required_sp"]), (5, 75))
+        self.assertEqual(rows["700011"]["sources"], [LABEL, "テスト甲 [試験服]"])
+        self.assertNotIn("所持スキル", rows["700011"]["name_note"])
+        # 所持スキルでも同じ group でもない行は触らない
+        other = rows["700021"]
+        self.assertEqual((other["hint_level"], other["required_sp"], other["sources"]), (1, 120, []))
+        self.assertNotIn("owned", other)
+
+    def test_awakening_max_7_means_lv5(self):
+        _parsed, rows = owned_parsed(awakening_max=7)
+        self.assertEqual(rows["700002"]["hint_level"], 5)
+        self.assertEqual(rows["700001"]["hint_level"], 5)
+        # 素の SP 90 の Lv5（50%）
+        self.assertEqual(rows["700002"]["required_sp"], 45)
+        self.assertEqual(uma_checker_csv.owned_hint_level(5), 3)
+        self.assertEqual(uma_checker_csv.owned_hint_level(7), 5)
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            uma_checker_csv.owned_hint_level(6)
+
+    def test_awakening_max_detected_from_owned_skill_count(self):
+        # 省くと所持スキルの数で決める: 6 個なら 5（Lv3）、9 個なら 7（Lv5）
+        parsed, rows = owned_parsed(awakening_max=None)
+        self.assertEqual(parsed["owned_skills"]["awakening_max"], 5)
+        self.assertEqual(rows["700002"]["hint_level"], 3)
+        self.assertIn("所持スキル 6 個から", parsed["owned_skills"]["awakening_from"])
+        nine = [dict(OWNED_CHARAS[0])]
+        top = dict(OWNED_CHARAS[0]["variants"][1])
+        top["skills"] = top["skills"] + ["増えた1", "増えた2", "増えた3"]
+        nine[0]["variants"] = [OWNED_CHARAS[0]["variants"][0], top]
+        parsed9, rows9 = owned_parsed(awakening_max=None, charas=nine)
+        self.assertEqual(parsed9["owned_skills"]["awakening_max"], 7)
+        self.assertEqual(rows9["700002"]["hint_level"], 5)
+        self.assertIn("所持スキル 9 個から", uma_checker_csv.render_owned_markdown(parsed9["owned_skills"]))
+        # 指定があれば数より指定が先
+        parsed_fix, rows_fix = owned_parsed(awakening_max=5, charas=nine)
+        self.assertEqual(rows_fix["700002"]["hint_level"], 3)
+
+    def test_unrecountable_sp_stays_at_csv_value_with_a_note(self):
+        _parsed, rows = owned_parsed()
+        row = rows["700051"]
+        self.assertEqual(row["hint_level"], 3)
+        self.assertEqual(row["required_sp"], 135)
+        self.assertIn("CSV の 135 のまま", row["name_note"])
+        self.assertIn("uma-checker の画面で確かめる", row["name_note"])
+
+    def test_unknown_knowledge_keeps_csv_sp(self):
+        text = OWNED_CSV.replace('"setting","knowledge","kiremono","",""," ",""\n', "")
+        _parsed, rows = owned_parsed(text)
+        self.assertEqual(rows["700002"]["hint_level"], 3)
+        self.assertEqual(rows["700002"]["required_sp"], 72)
+        self.assertIn("uma-checker の画面で確かめる", rows["700002"]["name_note"])
+
+    def test_without_chara_data_nothing_changes(self):
+        parsed, rows = owned_parsed(charas=[])
+        self.assertFalse(parsed["owned_skills"]["applied"])
+        self.assertEqual((rows["700002"]["hint_level"], rows["700002"]["required_sp"], rows["700002"]["sources"]), (1, 72, []))
+        text = uma_checker_csv.render_markdown(parsed, uma_checker_csv.acquired_skills(parsed), "取得にしたスキル")
+        self.assertIn("所持スキルは CSV のまま", text)
+
+    def test_summary_counts_adjusted_rows_and_keeps_csv_sum(self):
+        parsed, _rows = owned_parsed()
+        summary = uma_checker_csv.summarize(parsed)
+        self.assertGreater(summary["owned_hint_adjusted"], 0)
+        self.assertNotEqual(summary["acquired_required_sp_sum"], summary["acquired_required_sp_sum_csv"])
+
+
+class HumanListTest(unittest.TestCase):
+    """人が見る一覧（Markdown）に、サポカの ID・選択式の金のグループ・継承固有のメモを出さない。"""
+
+    def markdown(self):
+        parsed, _rows = owned_parsed()
+        return parsed, uma_checker_csv.render_markdown(parsed, uma_checker_csv.acquired_skills(parsed), "取得にしたスキル")
+
+    def test_no_support_id_gold_group_or_inherit_note(self):
+        parsed, text = self.markdown()
+        self.assertIn("| 枠 | 名前 |", text)
+        self.assertIn("| slot1 | テスト甲 |", text)
+        self.assertNotIn("30304", text)
+        self.assertNotIn("support-30304-event-1390", text)
+        self.assertNotIn("1381", text)
+        self.assertNotIn("seniorOctLinkChoice", text)
+        self.assertNotIn("mayano", text)
+        self.assertNotIn("サポカの金の選択", text)
+        self.assertNotIn("シナリオのイベントの選択", text)
+        self.assertNotIn("どの継承固有か", text)
+        self.assertNotIn("データに無い ID", text)
+        # 継承固有の行そのものは残る
+        self.assertIn("inheritance-unique-1", text)
+
+    def test_owned_section_and_source_are_shown(self):
+        _parsed, text = self.markdown()
+        self.assertIn("## 育成ウマ娘の所持スキル", text)
+        self.assertIn("| テスト右回り○ | 1 → 3 |", text)
+        self.assertIn("72 → 54", text)
+        self.assertIn(LABEL, text)
+
+    def test_json_keeps_machine_columns(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "uma-skill-plan.csv")
+            with io.open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(OWNED_CSV)
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(uma_data, "load_converted", return_value=owned_data()), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = uma_checker_csv.main([path, "--json", "--awakening-max", "7"], root=root)
+                code_md = uma_checker_csv.main([path], root=root)
+            self.assertEqual(code, 0)
+            self.assertEqual(code_md, 0)
+            self.assertEqual(err.getvalue(), "")
+            result = json.loads(out.getvalue().split("\n## ")[0])
+            # 機械向けの列は残る（サポカの ID・金の選択・イベントの選択）
+            self.assertEqual(result["supports"][0]["card_id"], "30304")
+            self.assertEqual(result["gold_choices"][0]["group"], "support-30304-event-1390")
+            self.assertEqual(result["scenario_event_choices"][0]["group"], "seniorOctLinkChoice")
+            self.assertEqual(result["owned_skills"]["hint_level"], 5)
+            self.assertTrue(result["owned_skills"]["applied"])
+            # --awakening-max は 5 と 7 だけ
+            err2 = io.StringIO()
+            with mock.patch.object(uma_data, "load_converted", return_value=owned_data()), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err2):
+                self.assertEqual(uma_checker_csv.main([path, "--awakening-max", "6"], root=root), 1)
+            self.assertIn("--awakening-max", err2.getvalue())
 
 
 if __name__ == "__main__":

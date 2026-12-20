@@ -201,6 +201,9 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
         description = "スキルの強さ（単騎の短縮秒数）を測ります。同じ条件・同じ種で、対照のスキルだけのゴールタイムと、" +
                 "対照＋測るスキルのゴールタイムの差（秒、正ほど強い）をとります。既定ではスキルが必ず発動する前提にせず、" +
                 "賢さの発動判定・区間の速度の乱数・掛かりなどをゲームどおりに毎レース引きます（発動しなかったレースは差 0 で平均に入る）。" +
+                // 【派生版で追加】2026-12-20: 発動率をそろえる測り方
+                "測るスキルの発動判定は、どのスキルも同じ発動率（賢さから決まる値。結果の lot_rate）にそろえます" +
+                "（n 回のうちちょうど round(n×発動率) 回だけ通す。判定の無いスキルは必ず発動）。" +
                 "発動位置がランダムなスキルは分位 (i+0.5)/Q で回して平均し、対照のスキルの発動位置はスキルごとに独立に並べ替えた分位にします。" +
                 "種を S 組変えて平均し CI95 を出します。" +
                 "重い計算なので、先に estimate_only=true でレース数の見込みを確かめてください。" +
@@ -274,6 +277,16 @@ fun Server.measureSkillStrength(defaultThreadCount: Int) {
                 }
                 // 【派生版で追加】2026-12-19: 発動位置の分位の割り当て方
                 putJsonObject("quantile_mode") { quantileModeSchema() }
+                // 【派生版で追加】2026-12-20: 測るスキルの発動判定の扱い
+                putJsonObject("lot_mode") {
+                    put("type", "string")
+                    put(
+                        "description",
+                        "ふだんは使わない（省略時は STRATIFIED）。STRATIFIED=そろえる: 発動判定のあるスキルはどれも、走らせる n 回のうち" +
+                                "ちょうど round(n×発動率) 回だけ判定を通す（どの回かは組ごとに決めた並びで全スキル共通）。" +
+                                "RANDOM=毎回引く: 前の作り方で、実際に通った割合がスキルごとにぶれる。前の記録と比べるときだけ使う"
+                    )
+                }
                 // 【派生版で変更】2026-12-19: スキル発動の調整の省略時は NONE（ゲームどおり）
                 raceConditionProperties(defaultThreadCount, defaultAdjustment = SkillActivateAdjustment.NONE)
                 // 【派生版で追加】相手のデバフ（check_stamina の debuffs・debuff_percents と同じ形・同じ意味。debuff_percents はここでは1つだけ）

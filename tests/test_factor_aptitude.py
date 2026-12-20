@@ -228,6 +228,31 @@ class ValueAndCliTest(unittest.TestCase):
                 self.assertEqual(fa.main(["show-rules"], root=root), 0)
             self.assertIn("長距離 | E", buf.getvalue())
 
+    def test_distance_s_assumed_uses_s_to_a_delay(self):
+        """距離は S が既定の想定。S→A で遅れる秒を、S を取れなかったときの損として渡せる。"""
+        with tempfile.TemporaryDirectory() as root:
+            use = {"aptitude": [{"name": "距離（長距離）", "current": "S", "to": "A", "measured": 0.47},
+                                {"name": "バ場（芝）", "current": "A", "to": "S", "measured": 0.2},
+                                {"name": "脚質（逃げ）", "current": "S", "to": "B", "measured": 0.9}]}
+            with io.open(os.path.join(root, "use.json"), "w", encoding="utf-8") as f:
+                json.dump(use, f, ensure_ascii=False)
+            vals = fa.values_from_use_points(os.path.join(root, "use.json"))
+            self.assertEqual(vals["長距離"]["seconds"], 0.47)
+            self.assertEqual(vals["長距離"]["direction"], "down")
+            self.assertEqual(vals["芝"]["direction"], "up")
+            self.assertNotIn("逃げ", vals)                # S↔A の差でないものは使わない
+            outcome = fa.evaluate({"長距離": "A", "芝": "A"}, {"親1": [{"name": "長距離", "type": "赤", "stars": 3}]},
+                                  {}, [])
+            rows = fa.s_values(outcome, vals)
+            r = [x for x in rows if x["category"] == "長距離"][0]
+            p_s = outcome["categories"]["長距離"]["p_s"]
+            self.assertAlmostEqual(r["expected"], 0.47 * p_s)
+            self.assertAlmostEqual(r["miss_loss"], 0.47 * outcome["categories"]["長距離"]["final"]["A"])
+            res = {"outcome": outcome, "values": rows, "races": [], "rules": {}, "red_pick": None}
+            text = fa.render_markdown(res)
+            self.assertIn("S → A（遅れる）", text)
+            self.assertIn("A で終わったときの遅れの見込み", text)
+
 
 if __name__ == "__main__":
     unittest.main()

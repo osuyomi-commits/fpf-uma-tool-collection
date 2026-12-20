@@ -60,7 +60,7 @@
 
 ### Claude へ（このリポジトリを入れるよう頼まれたとき）
 
-このページのリンクを貼られて「入れて」と頼まれたら、次の順に進めてください（2026-12-16 ユーザーの想定「Claude のデスクトップアプリを入れてもらい、アプリ上で GitHub のリンクを貼って『これを入れて』と頼む。入れたあとは、何々レースの何々レギュレーションについてどのようなことを考察したいかをプロンプトに入れて話してもらう」）。
+このページのリンクを貼られて「入れて」と頼まれたら、次の順に進めてください（想定する使い方は、Claude のデスクトップアプリに GitHub のリンクを貼って「これを入れて」と頼み、入れたあとに、何々レースの何々レギュレーションについて考察したいことをプロンプトに入れて話す形です）。
 
 1. 置き場所を本人に聞く（決まっていなければ、ドキュメントのフォルダの下の `fpf-uma-tool-collection` を提案する）。取ってくる前に、何をどこに置くかを一言伝える。
 2. git があれば `git clone https://github.com/osuyomi-commits/fpf-uma-tool-collection.git` で置く。無ければ https://github.com/osuyomi-commits/fpf-uma-tool-collection/archive/refs/heads/main.zip を落として展開し（Windows なら PowerShell の `Invoke-WebRequest` と `Expand-Archive`）、できたフォルダ（`fpf-uma-tool-collection-main`）の名前を `fpf-uma-tool-collection` に変える。

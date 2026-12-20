@@ -93,6 +93,21 @@ def extract(html_text):
 class UnitTest(unittest.TestCase):
     """印とメモ。"""
 
+    def test_short_cond_keeps_only_the_mark(self):
+        c = skill_report.short_cond
+        long_text = ("満たせる（本人の想定 地点 スタート4～7・中盤の入り4～7・終盤の入り4～5・ゴール1番手（チャンミ）。間は距離に比例してつなぎ、"
+                     "外側へ丸める。umasim は順位の条件を無視して走るので、条件の順位になる所で遅れて出るなら測った値より小さい可能性）: "
+                     "「長距離、差し、ラストスパート、順位率40以上（チャンミ4～/LoH5～）」、加速4000、体力-200、持続1.5")
+        self.assertEqual(c(long_text), "満たせる")
+        self.assertEqual(c("満たしにくい（本人の想定 地点 …）: 「終盤、コーナー、順位==1」、加速2000、持続2.4"), "満たしにくい")
+        self.assertEqual(c("この場面はコースに無い（本人の想定 地点 …）: 「先行、終盤」、加速2000"), "この場面はコースに無い")
+        self.assertEqual(c("満たせる（本人の想定 …。境目（小数のまま比べると満たしにくい）。umasim は …）: 「順位率50～70」、加速2000"), "満たせる（境目）")
+        self.assertEqual(c("満たしにくい（想定 5位あたり）：順位率65〜70"), "満たしにくい")
+        # 短い印・空はそのまま
+        self.assertEqual(c("順位<=2 の条件（満たした扱い）"), "順位<=2 の条件（満たした扱い）")
+        self.assertEqual(c(""), "")
+        self.assertEqual(c(None), "")
+
     def test_memo_rules(self):
         m = skill_report.row_memo
         self.assertEqual(m("ふつう", 0.2, 0.19, 0.21, 1.0), [])
@@ -269,7 +284,9 @@ class UsePointsTest(unittest.TestCase):
         tail = [PREMISE, METHOD, "umasim派生版 abcd1234", "2099-01-01"]
         write_csv(os.path.join(sd, "試験芝2000_逃げ_適性.csv"),
                   ["適性", "今の想定", "上げた先", "測った秒数", "CI95下", "CI95上", "入力の前提", "測り方", "データ", "日付"],
-                  [["距離（中距離）", "A", "S", "0.4700", "0.4500", "0.4900"] + tail])
+                  [["距離（中距離）", "A", "S", "0.4700", "0.4500", "0.4900"] + tail,
+                   # 距離は S が既定の想定なので S→A に下げて測る。道具の mean_seconds は負（遅れる）で来る
+                   ["距離（長距離）", "S", "A", "-0.4700", "-0.4900", "-0.4500"] + tail])
         write_use_points(cls.reg, [{
             "style": "逃げ", "premise": PREMISE, "source": [],
             "skills": [
@@ -323,8 +340,14 @@ class UsePointsTest(unittest.TestCase):
 
     def test_aptitude_and_status(self):
         apt = self.nige["aptitude"]
-        self.assertEqual(len(apt), 1)
+        self.assertEqual(len(apt), 2)
         self.assertEqual((apt[0]["name"], apt[0]["current"], apt[0]["to"]), ("距離（中距離）", "A", "S"))
+        # 下げた行（S→A）の測った秒数は「遅れる秒数」（正）で持つ。CI95 の上下も入れ替える
+        down = apt[1]
+        self.assertEqual((down["name"], down["current"], down["to"]), ("距離（長距離）", "S", "A"))
+        self.assertEqual((down["measured"], down["lo"], down["hi"], down["use"]), (0.47, 0.45, 0.49, 0.47))
+        self.assertIn("今の想定 → 変えた先", self.script)
+        self.assertNotIn("今の想定 → 上げた先", self.script)
         self.assertEqual((apt[0]["measured"], apt[0]["lo"], apt[0]["hi"]), (0.47, 0.45, 0.49))
         self.assertEqual((apt[0]["use"], apt[0]["edited"], apt[0]["reason"]), (0.4, True, "S は因子次第"))
         st = self.nige["status"]  # 記録の CSV が無く、使う点.json にだけある項目
@@ -334,6 +357,14 @@ class UsePointsTest(unittest.TestCase):
         self.assertIn("skill-strength/試験芝2000_逃げ_適性.csv", self.nige["source"])
         # 測り方は記録の CSV・使う点.json の文字のまま表に出る（道具の名前を変えても読み方は同じ）
         self.assertEqual((apt[0]["method"], st[0]["method"]), (METHOD, METHOD))
+
+    def test_tool_memo_not_shown_in_tables(self):
+        # 適性・ステータス価値の表に「測り方」の列を出さない（道具の出力のメモ。データと書き出しには残る）
+        self.assertNotIn("測り方のメモ", self.script)
+        self.assertNotIn("['測り方'", self.script)
+        self.assertNotIn("el('td', 'sub', o.method", self.script)
+        self.assertNotIn(METHOD, self.script)
+        self.assertEqual(self.nige["status"][0]["method"], METHOD)
 
     def test_buttons_and_self_contained(self):
         for ident in ("btn-export", "btn-import", "btn-apply", "io-box", "edited-count"):
@@ -381,7 +412,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(out["styles"], ["逃げ", "差し"])
         self.assertEqual((out["skill"]["use"], out["skill"]["edited"], out["skill"]["reason"]), (0.3, True, "1位は 6 割と見た"))
         self.assertEqual(out["skill"]["ci95"], [0.49, 0.51])
-        self.assertEqual(out["skill"]["note"], "満たしにくい（想定 5位あたり）：順位率65〜70")
+        self.assertEqual(out["skill"]["note"], "満たしにくい")  # 条件と効果を並べた長い説明は出さない・書き出さない
         self.assertEqual((out["heal"]["section"], out["heal"]["by_stamina"], out["heal"]["stamina_for_use"]), ("回復", {"1200": 0.5, "1400": 0.2}, 1400))
         self.assertEqual((out["apt"]["use"], out["apt"]["edited"], out["apt"]["to"]), (0.4, True, "S"))
         self.assertEqual((out["status"]["current"], out["status"]["step"]), (2200, 100))

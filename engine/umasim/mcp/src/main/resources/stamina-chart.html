@@ -43,6 +43,8 @@ tr.on td { font-weight: 600; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { font: inherit; font-size: 14px; color: var(--ink2); background: var(--surface); border: 0; padding: 4px 12px; cursor: pointer; }
 .seg button.on { color: var(--ink); background: var(--line); font-weight: 600; }
+#lossSets { display: flex; flex-wrap: wrap; max-width: 100%; }
+#lossSets button { white-space: nowrap; border-left: 1px solid var(--line); }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 </style>
 </head>
@@ -64,8 +66,8 @@ tr.on td { font-weight: 600; }
   <div id="time"></div><div class="tip"></div>
 </section>
 <section class="card">
-  <h2>体力不足で遅れた秒数の分布</h2>
-  <p class="sub">同じ乱数で走った1回ずつを比べた差です</p>
+  <div class="head"><h2>体力不足で遅れた秒数の分布</h2><div class="seg" id="lossSets"></div></div>
+  <p class="sub">同じ乱数で走った1回ずつを比べた差です。横軸は 0.05 秒きざみ。回復の組のボタンで切り替えます</p>
   <div id="loss"></div><div class="tip"></div>
 </section>
 <section class="card">
@@ -117,6 +119,15 @@ $('axis').querySelectorAll('button').forEach(b => b.onclick = () => {
   $('axis').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   draw();
 });
+// 遅れの分布を回復の組ごとに切り替えるボタン（組が1つならボタンは出さない。上の「回復の組」の選択と連動）
+if (sets.length > 1) {
+  sets.forEach(s => {
+    const b = document.createElement('button');
+    b.textContent = s; b.dataset.s = s;
+    b.onclick = () => { sel.set.value = s; draw(); };
+    $('lossSets').append(b);
+  });
+} else $('lossSets').hidden = true;
 $('setLegend').innerHTML = sets.map((s, i) => `<span style="color:${SET_COLORS[i % 6]}">${SHAPE_TEXT[i % 6]}</span><span>${s}</span>`).join(' ');
 
 // 細かい刻みを、見やすい幅にまとめ直す。幅は分布の広がりで決め、全部の条件で同じにする
@@ -124,6 +135,22 @@ function rebin(h, step) {
   const k = Math.round(step / W), m = new Map();
   let n = 0;
   h.forEach(([b, v]) => { const i = Math.floor(b / k); m.set(i, (m.get(i) || 0) + v); n += v; });
+  m.forEach((v, i) => m.set(i, v / n));
+  return m;
+}
+// 遅れの分布は 0.05 秒きざみ。道具の箱の幅 W（0.02 秒）は 0.05 の整数倍でないので、元の箱の中は均一とみなして重なる長さの割合で配る
+const LOSS_STEP = 0.05;
+function rebinFixed(h, step) {
+  const m = new Map();
+  let n = 0;
+  h.forEach(([b, v]) => {
+    const lo = b * W, hi = lo + W, i0 = Math.floor(lo / step + 1e-9), i1 = Math.ceil(hi / step - 1e-9) - 1;
+    for (let i = i0; i <= i1; i++) {
+      const ov = Math.min(hi, (i + 1) * step) - Math.max(lo, i * step);
+      if (ov > 1e-12) m.set(i, (m.get(i) || 0) + v * ov / W);
+    }
+    n += v;
+  });
   m.forEach((v, i) => m.set(i, v / n));
   return m;
 }
@@ -135,11 +162,11 @@ const range = keys => {
 const nice = (span, n) => [0.1, 0.2, 0.5, 1, 2, 5, 10].find(v => span / v <= n) || 20;
 
 // 棒（1系列）か、階段の線＋薄い塗り（2系列）で描く
-function hist(id, keys, colors, names, fmt, stepText) {
+function hist(id, keys, colors, names, fmt, stepText, fixedStep) {
   const box = $(id), tip = box.nextElementSibling;
-  const [lo0, hi0] = range(keys), step = nice(hi0 - lo0, 50);
+  const [lo0, hi0] = range(keys), step = fixedStep || nice(hi0 - lo0, 50);
   const a = Math.floor(lo0 / step + 1e-9), z = Math.max(Math.ceil(hi0 / step - 1e-9), a + 5);
-  const maps = keys.map(k => rebin(cur[k], step));
+  const maps = keys.map(k => fixedStep ? rebinFixed(cur[k], step) : rebin(cur[k], step));
   const top = Math.max(...maps.flatMap(m => [...m.values()]));
   const yStep = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25].find(v => top / v <= 5) || 0.25;
   const yMax = Math.ceil(top / yStep - 1e-9) * yStep;
@@ -253,7 +280,8 @@ function draw() {
     tile('最大スパート率', pct(cur.max_spurt_rate), `95%信頼区間 ${pct(cur.max_spurt_rate_ci95_low)}〜${pct(cur.max_spurt_rate_ci95_high)}`);
   scatter();
   hist('time', ['enough_time', 'time'], ['var(--enough)', 'var(--usual)'], ['必ず足りる場合', 'いつもどおり'], clock, 'ゴールタイム（左ほど速い）');
-  hist('loss', ['loss'], ['var(--usual)'], ['この遅れの回'], v => v.toFixed(1) + '秒', '遅れ（右ほど遅い）');
+  hist('loss', ['loss'], ['var(--usual)'], ['この遅れの回'], v => +v.toFixed(2) + '秒', '遅れ（右ほど遅い。0.05 秒きざみ）', LOSS_STEP);
+  $('lossSets').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === String(cur.set)));
   $('table').innerHTML = '<tr><th>回復の組</th><th>スタミナ</th><th>デバフ</th><th>最大HP</th><th>回復 名目</th><th>回復 実際</th><th>実効HP 名目</th><th>実効HP 実際</th><th>要るHP</th><th>平均の遅れ</th><th>90%の回はこれ以内</th><th>1秒以上遅れ</th><th>最大スパート率</th></tr>' +
     cases.map(x => `<tr class="${x === cur ? 'on' : ''}"><td>${x.set}</td><td>${x.stamina}</td><td>${x.debuff_percent ? x.debuff_percent + '%' : 'なし'}</td><td>${hp0(x.hp.max_hp.mean)}</td><td>${x.hp.nominal_percent.heal.toFixed(1)}%</td><td>${x.hp.realized.heal_percent.mean.toFixed(1)}%</td><td>${hp0(x.hp.effective_hp_nominal)}</td><td>${hp0(x.hp.effective_hp_realized.mean)}</td><td>${hp0(x.hp.required_hp.mean)}</td><td>${sec(x.time_loss.mean_seconds)}</td><td>${sec(x.loss_quantiles_seconds.p90)}</td><td>${pct(over(x, 1).rate)}</td><td>${pct(x.max_spurt_rate)}</td></tr>`).join('');
 }

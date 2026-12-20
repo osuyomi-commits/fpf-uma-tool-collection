@@ -199,7 +199,7 @@ class InheritTest(unittest.TestCase):
         self.assertEqual(skill_loop.mcp_name(c2), "X|rare")
 
     def test_inherit_evo_one_of_two_and_parent_limit(self):
-        # 継承進化固有: 親に置いたときだけ取れる（2026-12-19 本人）。同じ名前の継承固有とどちらか1つ・親2人の分の2個まで
+        # 継承進化固有: 親に置いたときだけ取れる。同じ名前の継承固有とどちらか1つ・親2人の分の2個まで
         rows = [cand("A（継承進化）", 200, 0.9), cand("A（継承）", 200, 0.5),
                 cand("B（継承進化）", 200, 0.8), cand("C（継承進化）", 200, 0.7), cand("C（継承）", 200, 0.3)]
         cands = build(rows)
@@ -410,7 +410,7 @@ class ChoiceTest(unittest.TestCase):
 
 
 class PremiseTest(unittest.TestCase):
-    """前提の進化スキルの元の金: SP だけ先に払い、点数は 0、測り方の入力には入れない（2026-12-19 ユーザー確認）。"""
+    """前提の進化スキルの元の金: SP だけ先に払い、点数は 0、測り方の入力には入れない。"""
 
     def test_premise_pays_sp_only(self):
         cands = build([cand("元の金", 180, 0.5, 前提で取る=1, レア=1), cand("大", 300, 0.30), cand("小", 100, 0.10)])

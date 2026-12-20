@@ -41,19 +41,19 @@ h2{margin:0;font-size:18px}
 <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px">
 <section style="display:flex;flex-direction:column;gap:10px">
 <h2>スキルの強さの合計</h2>
-<div style="font-size:13px;color:#5b6470">使う点（スキル＋適性＋自分で決めた点）を足した秒数。</div>
+<div style="font-size:13px;color:#5b6470">使う点（スキル＋適性＋自分で決めた点）を足した秒数。適性は今の想定（距離は S）より上なら足し、下なら引く。</div>
 <div style="display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:10px;align-items:center;font-size:14px;margin-top:6px">
 <span style="color:#2457a6;font-weight:700">キャラ1</span>
-<div style="display:flex;height:26px;border-radius:3px;overflow:hidden"><div style="width:55%;background:#2457a6;border-right:2px solid #fff"></div><div style="width:31%;background:#7fa1d6;border-right:2px solid #fff"></div><div style="width:2.5%;background:repeating-linear-gradient(135deg,#2457a6 0 3px,#fff 3px 5px)"></div></div>
-<span class="num"><b>1.33</b></span>
+<div style="display:flex;height:26px;border-radius:3px;overflow:hidden"><div style="width:55%;background:#2457a6;border-right:2px solid #fff"></div><div style="width:2.5%;background:repeating-linear-gradient(135deg,#2457a6 0 3px,#fff 3px 5px)"></div></div>
+<span class="num"><b>0.86</b></span>
 <span style="color:#a3470b;font-weight:700">キャラ2</span>
-<div style="display:flex;height:26px;border-radius:3px;overflow:hidden"><div style="width:52%;background:#c9773c;border-right:2px solid #fff"></div><div style="width:2.5%;background:repeating-linear-gradient(135deg,#c9773c 0 3px,#fff 3px 5px)"></div></div>
-<span class="num"><b>0.81</b></span>
+<div style="display:flex;height:26px;border-radius:3px;overflow:hidden"><div style="width:52%;background:#c9773c;border-right:2px solid #fff"></div><div style="width:2.5%;background:repeating-linear-gradient(135deg,#c9773c 0 3px,#fff 3px 5px);margin-right:2px"></div><div style="width:31%;box-sizing:border-box;border:1px dashed #c9773c;background:#fff"></div></div>
+<span class="num"><b>0.34</b></span>
 </div>
 <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#5b6470;margin-top:4px">
-<span>濃い：スキル（0.83 ／ 0.78）</span><span>薄い：適性で A より上の分（0.47 ／ 0）</span><span>斜線：横移動のスキルに自分で決めた点（0.03 ／ 0.03）</span>
+<span>濃い：スキル（0.83 ／ 0.78）</span><span>点線の枠：適性が今の想定に届かず引いた分（0 ／ −0.47）</span><span>斜線：横移動のスキルに自分で決めた点（0.03 ／ 0.03）</span>
 </div>
-<div style="font-size:14px;margin-top:6px">差 <b style="color:#2457a6">キャラ1 が 0.52 秒多い</b>。大半は長距離 A→S（+0.47 の差）。</div>
+<div style="font-size:14px;margin-top:6px">差 <b style="color:#2457a6">キャラ1 が 0.52 秒多い</b>。大半は長距離（キャラ2 は S に届かず A で、S→A の遅れ 0.47 を引いた差）。</div>
 </section>
 
 <section style="display:flex;flex-direction:column;gap:10px">

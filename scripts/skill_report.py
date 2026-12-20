@@ -16,7 +16,7 @@
       古い記録は「条件」列が無い）。<コース>_<脚質>_固有と進化_umasim.csv などの別の記録は、--file で指定しない限り読まない。
       脚質ごとに、飾りの無い名前の 1 つを使う（無ければ、ほかに候補が 1 つだけのとき）。
     - 段階2: <コース>_<脚質>[_<育成ウマ娘>]_組の中の点数_umasim.csv（先頭に「回」「区分」列。区分は組の中／組の外）。あれば回を選べる。
-    - 適性: <コース>_<脚質>_適性.csv（列は 適性・今の想定・上げた先・測った秒数・CI95下・CI95上・測り方 …）。あればタブを出す。
+    - 適性: <コース>_<脚質>_適性.csv（列は 適性・今の想定・上げた先（下げたときは下げた先）・測った秒数・CI95下・CI95上・測り方 …）。あればタブを出す。
     - ステータス価値: <コース>_<脚質>_ステータス価値.csv（列は ステータス・今の想定・伸ばす量・測った秒数・CI95下・CI95上・測り方 …）。
     - 使う点: 使う点.json（形は .claude/skills/skill-strength/SKILL.md の「使う点.json の形」）。使う点・直した理由を欄に入れる。
 
@@ -28,6 +28,8 @@
 
 決まり:
     - ゲームの数値・式は書かない。記録の値を並べ、記録の列から読める印だけを付ける。
+    - 記録の「条件」列の長い説明（条件と効果を並べたもの）と、適性・ステータス価値の「測り方」（道具の出力のメモ）は表に出さない
+      （印の「満たせる」「満たしにくい」だけ残す。記録の CSV には残り、使う点.json の書き出しにも測り方は入る）。
     - Python 3.9 以上、標準ライブラリだけ。
 """
 
@@ -55,7 +57,7 @@ STYLES = ("逃げ", "先行", "差し", "追込")
 # 段階1の記録の列（「条件」だけは古い記録に無い）
 REQUIRED_COLUMNS = ("スキル名", "短縮秒数", "CI95下", "CI95上", "発動率")
 
-# 単騎では得が測れないスキル＝横移動のスキル（SKILL.md「守ること」。2026-12-17 ユーザー）
+# 単騎では得が測れないスキル＝横移動のスキル（SKILL.md「守ること」）
 SOLO_UNMEASURABLE = ("危険回避", "シックスセンス", "レーンの魔術師", "臨機応変")
 
 # 表の行の列（この順。JS 側の添字と対応する。0〜9 は前の版と同じ並び）
@@ -287,6 +289,20 @@ def section_of(name):
     return SECTION_HEAL if _TYPE_MAP.get(strip_inherit(name)) == "heal" else SECTION_SPEED
 
 
+def short_cond(text):
+    """記録の「条件」列を、表に出す短い印にする（2026-12-20）。
+    「満たせる（本人の想定 地点 …）: 「順位率40以上…」、加速4000、持続1.5」のような、条件と効果を並べた長い説明は出さない。
+    印（満たせる・満たしにくい・この場面はコースに無い）と、かっこの中に「境目」があればそれだけ残す。"""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    head, sep, rest = text.partition("（")
+    if sep and ("）:" in rest or "）：" in rest):  # 印（本人の想定 …）: 条件と効果 の形
+        detail = rest.split("）", 1)[0]
+        return head.strip() + ("（境目）" if "境目" in detail else "")
+    return text
+
+
 def row_memo(name, score, lo, hi, rate):
     """メモ（日本語の文のリスト）。"""
     notes = []
@@ -336,7 +352,7 @@ def build_rows(rows, cand_map, fields, group_from_csv=False, use_map=None):
         rate = to_float(r.get("発動率"))
         kind, sp = classify(name, cand_map)
         group = (r.get("区分") or "").strip() if group_from_csv else ""
-        cond = (r.get("条件") or "").strip() if "条件" in fields else ""
+        cond = short_cond(r.get("条件")) if "条件" in fields else ""
         notes = row_memo(name, score, lo, hi, rate)
         mark = cond
         if is_solo_unmeasurable(name) and "単騎では得が測れない" not in mark:  # 記録の条件列に書いてあれば二重にしない
@@ -363,6 +379,24 @@ def build_rows(rows, cand_map, fields, group_from_csv=False, use_map=None):
         return (hard, -(value if value is not None else float("-inf")))
     out.sort(key=key)
     return out
+
+
+APTITUDE_GRADES = "GFEDCBAS"
+
+
+def _is_downgrade(current, to):
+    """適性を今の想定より下げた行か（距離は S が既定の想定なので、S→A のように下げて測る）。"""
+    c, t = (current or "").strip().upper(), (to or "").strip().upper()
+    return len(c) == 1 and len(t) == 1 and c in APTITUDE_GRADES and t in APTITUDE_GRADES and \
+        APTITUDE_GRADES.index(t) < APTITUDE_GRADES.index(c)
+
+
+def _as_delay(item):
+    """下げた行の測った秒数は「遅れる秒数」（正）で持つ。道具の mean_seconds は縮む秒数なので、負で来たら符号を反転する。"""
+    m, lo, hi = item.get("measured"), item.get("lo"), item.get("hi")
+    if m is not None and m < 0:
+        item["measured"] = -m
+        item["lo"], item["hi"] = (-hi if hi is not None else None), (-lo if lo is not None else None)
 
 
 def build_extra(path, kind, use_entries):
@@ -397,6 +431,8 @@ def build_extra(path, kind, use_entries):
             item["step"] = to_float(e.get("step"))
         items.append(item)
     for item in items:
+        if kind == "aptitude" and _is_downgrade(item.get("current"), item.get("to")):
+            _as_delay(item)
         e = (use_entries or {}).get(norm(item["name"]))
         use = item["measured"]
         edited, reason = False, ""
@@ -866,13 +902,13 @@ var SkillReport = (function () {
   function extraSection(items, kind, onChange) {
     var box = el('div', 'sec');
     box.appendChild(el('div', 'lead', kind === 'aptitude'
-      ? '今の想定から上げたときに縮む秒数です。因子の設計（段階4）と、キャラの評価に使います。'
-      : '今の想定から各ステータスを伸ばしたときに縮む秒数です。伸ばす量で効きは変わるので、今の想定のまわりでだけ使えます。'));
+      ? '今の想定から上げたときに縮む秒数です。今の想定が S の適性（距離）は、A に下げたときに遅れる秒数です（因子で S を取れなかったときの損）。因子の設計（段階4）と、キャラの評価に使います。'
+      : '今の想定から各ステータスを伸ばしたときに縮む秒数です。'));
     var table = el('table', 't');
     var thead = el('thead'), tr = el('tr');
     var heads = kind === 'aptitude'
-      ? [['適性', ''], ['今の想定 → 上げた先', ''], ['測った秒数', 'num', 'CI95'], ['使う点（秒）', 'num'], ['測り方', '']]
-      : [['ステータス', ''], ['今の想定', 'num'], ['伸ばしたときに縮む秒数', 'num', 'CI95'], ['使う点（秒）', 'num'], ['測り方のメモ', '']];
+      ? [['適性', ''], ['今の想定 → 変えた先', ''], ['測った秒数（上げて縮む／下げて遅れる）', 'num', 'CI95'], ['使う点（秒）', 'num']]
+      : [['ステータス', ''], ['今の想定', 'num'], ['伸ばしたときに縮む秒数', 'num', 'CI95'], ['使う点（秒）', 'num']];
     heads.forEach(function (h) { var th = el('th', h[1], h[0]); th.setAttribute('scope', 'col'); if (h[2]) th.appendChild(el('span', 'ci', h[2])); tr.appendChild(th); });
     thead.appendChild(tr);
     table.appendChild(thead);
@@ -888,7 +924,6 @@ var SkillReport = (function () {
       ms.appendChild(el('span', 'ci', ciText(o.lo, o.hi)));
       row.appendChild(ms);
       row.appendChild(useCell(objItem(o), o.name, onChange));
-      row.appendChild(el('td', 'sub', o.method || ''));
       tbody.appendChild(row);
     });
     table.appendChild(tbody);

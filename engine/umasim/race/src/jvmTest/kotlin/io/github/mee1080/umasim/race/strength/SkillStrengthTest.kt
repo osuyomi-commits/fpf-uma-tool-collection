@@ -10,10 +10,13 @@ import io.github.mee1080.umasim.race.calc2.DebuffType
 import io.github.mee1080.umasim.race.calc2.RaceCalculator
 import io.github.mee1080.umasim.race.calc2.RaceSetting
 import io.github.mee1080.umasim.race.calc2.UmaStatus
+import io.github.mee1080.umasim.race.calc2.hasRandomPosition
 import io.github.mee1080.umasim.race.data.SkillActivateAdjustment
+import io.github.mee1080.umasim.race.data2.SkillData
 import io.github.mee1080.umasim.race.data2.loadLocalSkillData
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.abs
@@ -615,5 +618,137 @@ class SkillStrengthTest {
         assertFailsWith<InputException> {
             parsePositionRequest(Json.parseToJsonElement("""{ $base, "target_skills": ["右回り○"], "target_statuses": ["speed"] }""").jsonObject)
         }
+    }
+
+    // ---- 【派生版で追加】2026-12-20: 発動率をそろえる測り方（lot_mode=STRATIFIED） ----
+
+    // スキル [target] を走らせる全部の回（組 s × 回 i）で、発動判定を通ったか（エンジンの invokedSkills に入ったか）
+    private fun lotPasses(spec: MeasureSpec, target: SkillData): List<Boolean> {
+        val base = spec.baseSetting(spec.controlSkills + target)
+        val useQuantiles = spec.usesQuantiles(target)
+        return (0 until spec.seeds).flatMap { s ->
+            (0 until spec.runsPerSeed(target)).map { i ->
+                val quantileIndex = if (useQuantiles) i else -1 - i
+                val setting = spec.settingForRun(base, s, quantileIndex, target)
+                val (_, state) = RaceCalculator(spec.system, Random(pairSeed(spec.baseSeed, s, quantileIndex))).simulate(setting)
+                state.simulation.invokedSkills.any { it.skill.id == target.id }
+            }
+        }
+    }
+
+    // 既定は STRATIFIED。抽選のあるスキルはどれも、n 回のうちちょうど round(n × 発動率) 回だけ判定を通る
+    // （賢さ 300 なら発動率は max(100 − 9000/300, 20) = 70%）。同じ回数のスキルは同じ回で通る。
+    // RANDOM（前の作り方）では、実際に通った回数がスキルごとにぶれる
+    @Test
+    fun testStratifiedLotSameCount() {
+        val names = listOf("がむしゃら", "王手", "差し切り体勢", "直線巧者", "コーナー巧者○")
+        val extra = """, "fixed_position_runs": 40"""
+        val spec = request(names, wisdom = 300, extra = extra)
+        assertEquals(LotMode.STRATIFIED, spec.lotMode)
+        assertEquals(0.7, spec.lotRate, 1e-12)
+        val passes = spec.targets.associate { it.name to lotPasses(spec, it) }
+        spec.targets.forEach { target ->
+            val list = passes.getValue(target.name)
+            val expected = Math.round(list.size * spec.lotRate).toInt()
+            assertEquals(expected, list.count { it }, "${target.name} の通った回数（n=${list.size}）")
+            // エンジンで通った回は、測る側が決めた回と同じ
+            val useQuantiles = spec.usesQuantiles(target)
+            val decided = (0 until spec.seeds).flatMap { s -> (0 until spec.runsPerSeed(target)).map { i -> spec.lotPassed(target, s, i) } }
+            assertEquals(decided, list, target.name)
+            assertTrue(useQuantiles == target.hasRandomPosition(), target.name)
+        }
+        // 同じ回数のスキル（位置が決まっているものどうし・分位で回すものどうし）は同じ回で通る
+        val groups = spec.targets.groupBy { spec.runsPerSeed(it) }
+        assertTrue(groups.values.all { it.size >= 2 }, "どちらの回し方にもスキルが2つ以上いる: ${groups.mapValues { g -> g.value.map { it.name } }}")
+        groups.values.forEach { group ->
+            group.forEach { assertEquals(passes.getValue(group.first().name), passes.getValue(it.name), it.name) }
+        }
+        // 前の作り方（RANDOM）: 各回で抽選を引くので、通った回数は理論の回数からずれ、スキルどうしでも違う
+        val random = request(names, wisdom = 300, extra = """$extra, "lot_mode": "RANDOM"""")
+        assertEquals(LotMode.RANDOM, random.lotMode)
+        val randomCounts = random.targets.associate { it.name to lotPasses(random, it).count { pass -> pass } }
+        println("RANDOM の通った回数（位置が決まっている n=120・分位 n=24、理論 84・16.8）: $randomCounts")
+        assertTrue(randomCounts.values.toSet().size > 1 || randomCounts.values.any { it != 84 && it != 17 }, "RANDOM でぶれが無い: $randomCounts")
+        // 結果の activated_rate（条件も満たして発動した割合）は、判定を通した割合を超えない
+        measure(spec).results.forEach { r ->
+            val n = r.pairs
+            assertTrue(r.activatedRate <= Math.round(n * spec.lotRate).toDouble() / n + 1e-12, "${r.skill.name}: ${r.activatedRate}")
+            assertEquals(0.7, r.lotRate!!, 1e-12)
+        }
+    }
+
+    // 抽選の無いスキル（右回り○など activateLot が 0）は、STRATIFIED でも RANDOM でも同じ結果（指定を入れない）。発動率 100% の ALL も同じ
+    @Test
+    fun testNoLotSkillUnchanged() {
+        val stratified = request(listOf("右回り○"), wisdom = 300, extra = """, "fixed_position_runs": 20""")
+        val random = request(listOf("右回り○"), wisdom = 300, extra = """, "fixed_position_runs": 20, "lot_mode": "RANDOM"""")
+        val target = stratified.targets.single()
+        assertTrue(!stratified.hasLot(target))
+        assertEquals(null, stratified.lotOverride(target, 0, -1))
+        val a = measure(stratified).results.single()
+        val b = measure(random).results.single()
+        assertEquals(b.meanSeconds, a.meanSeconds)
+        assertEquals(b.seedSd, a.seedSd)
+        assertEquals(1.0, a.activatedRate)
+        assertEquals(null, a.lotRate)
+        // ALL では発動率 100% なので指定を入れず、前と同じ
+        val all = request(listOf("がむしゃら"), wisdom = 300, extra = """, "skill_activate_adjustment": "ALL"""")
+        assertEquals(1.0, all.lotRate)
+        assertEquals(null, all.lotOverride(all.targets.single(), 0, -1))
+        // 対照だけのレース（target = null）には指定を入れない
+        assertEquals(null, stratified.settingForRun(stratified.baseSetting(emptyList()), 0, -1, null).forcedLots)
+    }
+
+    // 通常のレースの計算は変わらない: 既定の forcedLots は null。指定しても抽選の乱数は引くので、引いた結果と同じ値を指定すれば
+    // 1本の乱数を共有する upstream どおりのレース（分割しない）でも全フレームが同じ。違う値を指定したときだけ変わる
+    @Test
+    fun testForcedLotsKeepsRandomSequence() {
+        loaded
+        assertEquals(null, RaceSetting().forcedLots)
+        val spec = request(listOf("がむしゃら"), control = listOf("直線巧者", "コーナー巧者○"), wisdom = 300)
+        val target = spec.targets.single()
+        val base = spec.baseSetting(spec.controlSkills + target)
+        var checked = 0
+        for (seed in 1L..12L) {
+            val (plainResult, plainState) = RaceCalculator(spec.system, Random(seed)).simulate(base)
+            val drawn = plainState.simulation.invokedSkills.any { it.skill.id == target.id }
+            val (sameResult, sameState) = RaceCalculator(spec.system, Random(seed)).simulate(base.copy(forcedLots = mapOf(target.id to drawn)))
+            assertEquals(plainResult.raceTimeWithoutRunUp, sameResult.raceTimeWithoutRunUp)
+            assertEquals(plainState.simulation.frames.size, sameState.simulation.frames.size)
+            assertEquals(plainState.simulation.frames.map { it.speed }, sameState.simulation.frames.map { it.speed })
+            // 逆の値を指定すると、そのスキルの判定だけが入れ替わる
+            val (_, flipped) = RaceCalculator(spec.system, Random(seed)).simulate(base.copy(forcedLots = mapOf(target.id to !drawn)))
+            assertEquals(!drawn, flipped.simulation.invokedSkills.any { it.skill.id == target.id })
+            // 対照のスキルの判定は変わらない
+            spec.controlSkills.forEach { skill ->
+                assertEquals(
+                    plainState.simulation.invokedSkills.any { it.skill.id == skill.id },
+                    flipped.simulation.invokedSkills.any { it.skill.id == skill.id },
+                    skill.name,
+                )
+            }
+            checked++
+        }
+        assertEquals(12, checked)
+    }
+
+    // 入力と出力: lot_mode は STRATIFIED/RANDOM（そろえる/毎回引く）。conditions に lot_mode・lot_rate、results に lot_rate（抽選のあるスキルだけ）
+    @Test
+    fun testLotModeInputOutput() {
+        assertEquals(LotMode.RANDOM, request(listOf("右回り○"), extra = """, "lot_mode": "毎回引く"""").lotMode)
+        assertFailsWith<InputException> { request(listOf("右回り○"), extra = """, "lot_mode": "half"""") }
+        val spec = request(listOf("がむしゃら", "右回り○"), wisdom = 300, extra = """, "fixed_position_runs": 10""")
+        val conditions = spec.conditionsJson(2)
+        assertEquals("STRATIFIED", conditions["lot_mode"]!!.jsonPrimitive.content)
+        assertEquals(0.7, conditions["lot_rate"]!!.jsonPrimitive.content.toDouble(), 1e-12)
+        val json = measure(spec).toJson(emptyMap())
+        assertEquals(RESULT_FORMAT, json["format"]!!.jsonPrimitive.content)
+        val rows = (json["results"] as JsonArray).map { it.jsonObject }.associateBy { it["name"]!!.jsonPrimitive.content }
+        assertEquals(0.7, rows.getValue("がむしゃら")["lot_rate"]!!.jsonPrimitive.content.toDouble(), 1e-12)
+        assertTrue(rows.getValue("右回り○")["lot_rate"] == null)
+        // 説明は短く、発動率をそろえたことを書く
+        val definition = json["definition"]!!.jsonPrimitive.content
+        assertTrue(definition.contains("そろえて"), definition)
+        assertTrue(definition.length < 200, "説明が長い: ${definition.length} 文字")
     }
 }

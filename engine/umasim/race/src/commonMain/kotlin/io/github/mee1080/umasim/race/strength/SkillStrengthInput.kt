@@ -53,8 +53,11 @@ class InputException(message: String) : IllegalArgumentException(message)
 /** 元にした upstream（mee1080/umasim）のコミット */
 const val UPSTREAM_COMMIT = "38c8759a5d4a24f9485d6c36d15eb5edbf7b66bc"
 
-/** 出力の形式の名前（【派生版で変更】2026-12-19: 既定の測り方を変えたので /2 にした。項目の形は /1 に quantile_mode を足しただけ） */
-const val RESULT_FORMAT = "umasim-skill-strength/2"
+/**
+ * 出力の形式の名前（【派生版で変更】2026-12-19: 既定の測り方を変えたので /2 にした。項目の形は /1 に quantile_mode を足しただけ）。
+ * 【派生版で変更】2026-12-20: 発動率をそろえる測り方（lot_mode=STRATIFIED）を既定にしたので /3 にした。項目は /2 に lot_mode・lot_rate を足しただけ
+ */
+const val RESULT_FORMAT = "umasim-skill-strength/3"
 
 /** 分位の数 Q の既定 */
 const val DEFAULT_QUANTILES = 100
@@ -84,6 +87,24 @@ enum class QuantileMode(val label: String) {
 fun parseQuantileMode(text: String): QuantileMode {
     return QuantileMode.entries.firstOrNull { it.name.equals(text, ignoreCase = true) || it.label == text }
         ?: throw InputException("quantile_mode「$text」は使えません（INDEPENDENT=独立/SHARED=共通）")
+}
+
+/**
+ * 【派生版で追加】測るスキルの発動判定（賢さの抽選）の扱い（2026-12-20）。
+ * - STRATIFIED（既定）: 発動率をそろえる。抽選のあるスキルはどれも、1つのスキルを走らせる n 回のうち、
+ *   ちょうど round(n × 発動率) 回だけ判定を通す（発動率はエンジンの式のまま。どの回で通すかは組ごとに決めた並びで、全スキル共通）。
+ *   乱数で上振れ・下振れしないので、同じ発動率のスキルどうしの点数が比べられる。抽選の無いスキルは今までどおり必ず判定を通る。
+ * - RANDOM: 前の作り方。各回で抽選を引く（実際に通った割合がスキルごとに理論の発動率から上下にずれる）
+ */
+enum class LotMode(val label: String) {
+    STRATIFIED("そろえる"),
+    RANDOM("毎回引く"),
+}
+
+/** 【派生版で追加】発動判定の扱いを読む（STRATIFIED/RANDOM、または そろえる/毎回引く） */
+fun parseLotMode(text: String): LotMode {
+    return LotMode.entries.firstOrNull { it.name.equals(text, ignoreCase = true) || it.label == text }
+        ?: throw InputException("lot_mode「$text」は使えません（STRATIFIED=そろえる/RANDOM=毎回引く）")
 }
 
 /** 【派生版で追加】測る適性の種類（2026-12-19。target_aptitudes の kind） */
@@ -209,7 +230,20 @@ data class MeasureSpec(
     val quantileMode: QuantileMode = QuantileMode.INDEPENDENT,
     // 【派生版で追加】適性・ステータスを1つだけ変えて測る比べ（2026-12-19。target_aptitudes・target_statuses。既定の空なら前と同じ）
     val variants: List<UmaVariant> = emptyList(),
+    // 【派生版で追加】測るスキルの発動判定の扱い（2026-12-20）。既定は STRATIFIED（発動率をそろえる）。RANDOM で前と同じ
+    val lotMode: LotMode = LotMode.STRATIFIED,
 ) {
+    /**
+     * 【派生版で追加】測るスキルの発動判定に使う発動率（0〜1。2026-12-20）。全スキル同じ値（賢さから決まる）。
+     * エンジンの invokeSkills と同じ式: skill_activate_adjustment が NONE なら RaceSetting.skillActivateRate（%）、それ以外は 100%
+     */
+    val lotRate: Double by lazy {
+        if (skillActivateAdjustment != SkillActivateAdjustment.NONE) 1.0 else baseSetting(emptyList()).skillActivateRate / 100.0
+    }
+
+    /** 【派生版で追加】スキル [skill] に発動判定（抽選）があるか（データの activateLot が 0 なら無い＝必ず判定を通る） */
+    fun hasLot(skill: SkillData): Boolean = skill.activateLot != 0
+
     /**
      * 対照だけの設定（activationRate はレースごとに入れる）。
      * 【派生版で変更】2026-12-19: 走者の能力 [status] を渡せるようにした（適性・ステータスを変えた比べ用。省略時は今の想定の uma で前と同じ）
@@ -632,6 +666,8 @@ fun parseMeasureRequest(
         ?.let { parseSkillActivateAdjustment(it) } ?: defaultAdjustment
     // 【派生版で追加】発動位置の分位の割り当て方（省略時は INDEPENDENT）
     val quantileMode = root.optString("quantile_mode", "分位の割り当て方")?.let { parseQuantileMode(it) } ?: QuantileMode.INDEPENDENT
+    // 【派生版で追加】測るスキルの発動判定の扱い（省略時は STRATIFIED＝発動率をそろえる。2026-12-20）
+    val lotMode = root.optString("lot_mode", "発動判定の扱い")?.let { parseLotMode(it) } ?: LotMode.STRATIFIED
     val positionKeep = parsePositionKeep(root, required = true)!!
     val threads = root.optInt("threads", "スレッド数")
     if (threads != null && threads !in 1..256) throw InputException("スレッド数（threads）は 1〜256 で指定してください")
@@ -666,6 +702,7 @@ fun parseMeasureRequest(
         quantileMode = quantileMode,
         // 【派生版で追加】適性・ステータスの比べ（2026-12-19）
         variants = variants,
+        lotMode = lotMode,
     )
 }
 

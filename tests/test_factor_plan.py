@@ -5,6 +5,7 @@
 実行: リポジトリの直下で  python -m unittest
 """
 
+import csv
 import io
 import json
 import os
@@ -313,7 +314,7 @@ class RunTest(unittest.TestCase):
         before_b = (1 - 0.06) ** 2
         after_b = before_b * (1 - 0.09) ** 2
         expected = 0.3 * (before_a - after_a) + 0.2 * (before_b - after_b)
-        # デッキで取れる（予算外）「テスト固有」も、レンタルの点数に入る（2026-12-15 ユーザー）
+        # デッキで取れる（予算外）「テスト固有」も、レンタルの点数に入る
         reqs = result["requirements"]
         ra = a["candidate"]
         now = factor_plan.inheritance_table(factor_plan.pair_slots(self._me1(result), None), reqs,
@@ -357,7 +358,7 @@ class RunTest(unittest.TestCase):
 
 
 class ConfirmedGreenTest(unittest.TestCase):
-    """親の本人の枠（親1・親2）の緑因子（継承固有）は開始時に確定。祖の緑は抽選のまま（2026-12-16 ユーザー）。"""
+    """親の本人の枠（親1・親2）の緑因子（継承固有）は開始時に確定。祖の緑は抽選のまま。"""
 
     def slots(self, **placed):
         slots = {s: [] for s in factor_plan.SLOTS}
@@ -462,7 +463,7 @@ class ConfirmedGreenTest(unittest.TestCase):
 
 
 class InheritEvoTest(unittest.TestCase):
-    """継承進化固有: 持ち主の衣装を親（育成ウマ娘の直下の2人）に置けば取れ、祖なら継承固有（2026-12-19 本人）。"""
+    """継承進化固有: 持ち主の衣装を親（育成ウマ娘の直下の2人）に置けば取れ、祖なら継承固有。"""
 
     def slots(self, **placed):
         slots = {s: [] for s in factor_plan.SLOTS}
@@ -626,7 +627,7 @@ class GoldLowerCardTest(unittest.TestCase):
             return factor_plan.run(config, root, cards=GOLD_CARDS, skills=GOLD_SKILLS)
 
     def test_exam_card_suggestion(self):
-        result = self._run({})
+        result = self._run({"top": 10})
         # 金の行は継承できないので点数にしない。前提の編成で取れる行（○）も外す
         self.assertEqual([r["skill"] for r in result["requirements"]], ["テスト末脚"])
         skipped = {s["skill"]: s["reason"] for s in result["skipped"]}
@@ -689,7 +690,7 @@ class StarScoreTest(unittest.TestCase):
 
 
 class ScenarioRowTest(unittest.TestCase):
-    """CSV の「シナリオ因子」の行は、名前ごとの行が無いシナリオ因子の点数になる（2026-12-17 ユーザー「288 で数える」）。"""
+    """CSV の「シナリオ因子」の行は、名前ごとの行が無いシナリオ因子の点数になる。"""
 
     def test_scenario_row(self):
         inventory = INVENTORY + ("me-3,テストウマO,本人,,シナリオ,テスト別シナリオ,3,自分,,,,2026-12-03,,\n"
@@ -701,7 +702,7 @@ class ScenarioRowTest(unittest.TestCase):
             with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
                 f.write("スキル,点数,点数の出どころ,育成で取れる\n"
                         "テスト直線,120,見る用さんのシート（技能試験）,\n"
-                        "シナリオ因子,288,因子 Bot の表と同じ（2026-12-17 ユーザー決定）,\n")
+                        "シナリオ因子,288,因子 Bot の表と同じ,\n")
             config = {"requirements": "exam.csv", "inventory": ["inventory/my.csv"], "suggest_cards": False,
                       "today": "2026-12-17"}
             result = factor_plan.run(config, root, cards=[])
@@ -732,7 +733,7 @@ FARM_CHARAS = [
 
 
 class FarmPlanTest(unittest.TestCase):
-    """因子周回のデッキ（1枚ずつ足す）と育成ウマ娘の案。白因子が付く確率は ○20%・◎25%・金40%、親祖1人につき ×1.1（2026-12-17）。"""
+    """因子周回の使えそうなサポカ（1枚ずつの値の上位）と育成ウマ娘の案。白因子が付く確率は ○20%・◎25%・金40%、親祖1人につき ×1.1（2026-12-17）。"""
 
     def _run(self, farm, cards=FARM_CARDS, inventory=False):
         with tempfile.TemporaryDirectory() as root:
@@ -757,48 +758,78 @@ class FarmPlanTest(unittest.TestCase):
         self.assertEqual(lineage["テスト金"], ("テスト末脚", "金"))
         self.assertNotIn("テスト下位なし金", lineage)
 
-    def test_greedy_deck_with_rates(self):
-        result = self._run({"size": 2})
+    def test_cards_ranked_by_value_alone(self):
+        result = self._run({"top": 10})
         farm = result["scenarios"][0]["farm"]
-        # 親なしなので値 = 点数 × 因子が付く確率。C（金で末脚の系統 40%＝40）→ B（新スキル 20%＝10。末脚は金で入り済み）
-        self.assertEqual([e["name"] for e in farm["picks"]], ["[試験服]周回C", "[試験服]周回B"])
-        self.assertAlmostEqual(farm["picks"][0]["gain"], 40)
-        self.assertEqual(farm["picks"][0]["new"][0]["via"], "テスト金")
-        self.assertAlmostEqual(farm["picks"][1]["gain"], 10)
-        self.assertAlmostEqual(farm["covered_value"], 50)
-        self.assertIn("因子周回のデッキの案", factor_plan.render_markdown(result, {}))
+        # 親なしなので値 = 点数 × 因子が付く確率。1枚ずつの値:
+        #   A: 末脚 100×20% ＋ 直線 30×20% ＝ 26、C: 金で末脚の系統 100×40% ＝ 40、B: 末脚 20 ＋ 新スキル 50×20% ＝ 30。D は点数の付く系統なし
+        self.assertEqual([e["name"] for e in farm["cards"]], ["[試験服]周回C", "[試験服]周回B", "[試験服]周回A"])
+        self.assertEqual([round(e["value"], 9) for e in farm["cards"]], [40, 30, 26])
+        self.assertEqual(farm["cards"][0]["new"][0]["via"], "テスト金")
+        self.assertNotIn("picks", farm)
 
-    def test_fixed_card_alternatives_and_chara(self):
-        result = self._run({"size": 1, "fixed": ["[試験服]周回A"]})
-        farm = result["scenarios"][0]["farm"]
-        self.assertEqual([(e["name"], e["fixed"]) for e in farm["picks"]], [("[試験服]周回A", True)])
-        self.assertAlmostEqual(farm["picks"][0]["gain"], 100 * 0.2 + 30 * 0.2)
-        # 残るテスト新スキルを所持スキルで足せるのは、覚醒Lv5 のウマP だけ（50 × 20%）
-        self.assertEqual([(c["name"], round(c["gain"], 9)) for c in farm["charas"]], [("[テスト]ウマP", 10)])
-        # まだ足せるサポカ: C（末脚の系統が 20% → 40% で +20）、B（新スキル +10）
-        self.assertEqual([(e["name"], round(e["gain"], 9)) for e in farm["alternatives"]],
-                         [("[試験服]周回C", 20), ("[試験服]周回B", 10)])
+    def test_cards_top_limit_and_owned_only(self):
+        farm = self._run({"top_cards": 2})["scenarios"][0]["farm"]
+        self.assertEqual(len(farm["cards"]), 2)
+        self.assertEqual(farm["cards_total"], 3)
+        self.assertEqual(farm["top_cards"], 2)
+        # 古い入力の size・fixed は無視する（止まらない）
+        farm = self._run({"size": 6, "fixed": ["[試験服]周回A"]})["scenarios"][0]["farm"]
+        self.assertEqual(len(farm["cards"]), 3)
+
+    def test_default_is_top_30(self):
+        cards = [{"id": 33000 + i, "name": "[試験服]多数%02d" % i, "type": "賢さ", "rarity_label": "SSR",
+                  "levels": [{"limit_break": 4, "hint_skills": ["テスト末脚"]}]} for i in range(40)]
+        farm = self._run({"top": 10}, cards=cards)["scenarios"][0]["farm"]
+        self.assertEqual(len(farm["cards"]), 30)
+        self.assertEqual(farm["cards_total"], 40)
+
+    def test_chara_value_alone(self):
+        farm = self._run({"top": 10})["scenarios"][0]["farm"]
+        # ウマP は覚醒Lv5 の所持スキル（末脚＋新スキル）だけで 100×20% ＋ 50×20% ＝ 30、ウマQ は末脚だけで 20
+        self.assertEqual([(c["name"], round(c["gain"], 9)) for c in farm["charas"]],
+                         [("[テスト]ウマP", 30), ("[テスト]ウマQ", 20)])
 
     def test_double_circle_needs_base(self):
         cards = FARM_CARDS + [{"id": 32005, "name": "[試験服]周回E", "type": "スタミナ", "rarity_label": "SSR",
-                               "levels": [{"limit_break": 4, "hint_skills": ["テスト直線◎"]}]}]
-        # ◎だけでは取れない（○が要る）ので、E だけを先に入れても値は 0
-        farm = self._run({"size": 1, "fixed": ["[試験服]周回E"]}, cards=cards)["scenarios"][0]["farm"]
-        self.assertAlmostEqual(farm["picks"][0]["gain"], 0)
-        # ○を持つ A と一緒なら、直線の系統は 25%（A だけの 20% より +1.5）
-        farm = self._run({"size": 2, "fixed": ["[試験服]周回A", "[試験服]周回E"]}, cards=cards)["scenarios"][0]["farm"]
-        self.assertAlmostEqual(farm["picks"][1]["gain"], 30 * 0.25 - 30 * 0.2)
+                               "levels": [{"limit_break": 4, "hint_skills": ["テスト直線◎"]}]},
+                              {"id": 32006, "name": "[試験服]周回F", "type": "スタミナ", "rarity_label": "SSR",
+                               "levels": [{"limit_break": 4, "hint_skills": ["テスト直線", "テスト直線◎"]}]}]
+        farm = self._run({"top": 10}, cards=cards)["scenarios"][0]["farm"]
+        names = [e["name"] for e in farm["cards"]]
+        # ◎だけでは取れない（○が要る）ので E は値 0 で出ない。○と◎を両方持つ F は直線の系統が 25%（30×25%＝7.5）
+        self.assertNotIn("[試験服]周回E", names)
+        self.assertAlmostEqual(dict((e["name"], e["value"]) for e in farm["cards"])["[試験服]周回F"], 30 * 0.25)
 
     def test_ancestor_bonus(self):
         # 周回の親に me-1（本人 テスト直線・祖 テスト末脚）を入れると、両方の系統が ×1.1
-        result = self._run({"size": 1, "fixed": ["[試験服]周回A"], "parents": ["my.csv:me-1"]}, inventory=True)
+        result = self._run({"parents": ["my.csv:me-1"]}, inventory=True)
         farm = result["scenarios"][0]["farm"]
-        self.assertAlmostEqual(farm["picks"][0]["gain"], (100 * 0.2 + 30 * 0.2) * 1.1)
+        a = [e for e in farm["cards"] if e["name"] == "[試験服]周回A"][0]
+        self.assertAlmostEqual(a["value"], (100 * 0.2 + 30 * 0.2) * 1.1)
         self.assertTrue(farm["ancestors_used"])
 
-    def test_unknown_fixed_card(self):
-        with self.assertRaises(factor_plan.PlanError):
-            self._run({"fixed": ["無いカード"]})
+    def test_markdown_is_top_cards_table_without_id(self):
+        result = self._run({"top": 10})
+        text = factor_plan.render_markdown(result, {})
+        self.assertIn("因子周回で使えそうなサポカ", text)
+        self.assertIn("| サポカ | タイプ | 値 | 取れる狙いのヒント |", text)
+        self.assertNotIn("因子周回のデッキの案", text)
+        for cid in ("32001", "32002", "32003"):
+            self.assertNotIn(cid, text)  # 人が見る Markdown にサポカの ID は出さない
+        # 表の行の数 ＝ 値の出るカード（A・B・C）
+        table = [l for l in text.splitlines() if l.startswith("| [試験服]周回")]
+        self.assertEqual(len(table), 3)
+
+    def test_csv_keeps_machine_columns(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = self._run({"top": 10})
+            base = os.path.join(root, "x")
+            factor_plan.write_outputs(result, base)
+            with io.open(base + ".周回.csv", encoding="utf-8", newline="") as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(rows[0][:7], ["相性値の前提", "欄", "順", "サポカID・育成ウマ娘", "名前", "タイプ", "値"])
+            self.assertEqual(rows[1][3], "32003")  # 機械向けの列には ID を残す
 
 
 class CardExtraSkillsTest(unittest.TestCase):
@@ -809,12 +840,13 @@ class CardExtraSkillsTest(unittest.TestCase):
             with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
                 f.write("スキル,点数,点数の出どころ,育成で取れる\nテスト直線,30,見る用さんのシート（技能試験）,\n")
             config = {"requirements": "exam.csv", "suggest_cards": False, "today": "2026-12-17",
-                      "farm": {"size": 1, "fixed": ["[試験服]周回D"]},
+                      "farm": {"top": 10},
                       "card_extra_skills": {"32004": ["テスト直線の鬼", "テスト直線"]}}
             result = factor_plan.run(config, root, cards=FARM_CARDS, skills=GOLD_SKILLS, charas=[])
-            pick = result["scenarios"][0]["farm"]["picks"][0]
+            pick = result["scenarios"][0]["farm"]["cards"][0]
+            self.assertEqual(pick["name"], "[試験服]周回D")
             # 周回D に足した金（直線の鬼）で、直線の系統が 40%
-            self.assertAlmostEqual(pick["gain"], 30 * 0.4)
+            self.assertAlmostEqual(pick["value"], 30 * 0.4)
             self.assertEqual(pick["new"][0]["via"], "テスト直線の鬼")
             # 元のデータは変えない
             self.assertEqual(FARM_CARDS[3]["levels"][0]["hint_skills"], ["関係ないスキル"])
@@ -825,7 +857,7 @@ class CardExtraSkillsTest(unittest.TestCase):
 
 
 class AbilityDefaultTest(unittest.TestCase):
-    """相性アビリティは既定で全枠あり（+10）。外すのは入力の ability だけ（2026-12-19 ユーザー）。"""
+    """相性アビリティは既定で全枠あり（+10）。外すのは入力の ability だけ。"""
 
     def test_default_is_all_slots(self):
         sc = factor_plan.scenarios_of({})[0]
@@ -897,7 +929,7 @@ NAMING_SHARED = "\n".join([
 
 
 class DisplayNameTest(unittest.TestCase):
-    """個体の呼び方: 「自分のキャラA（長距離因子）」「利用者03さんのキャラC（直線因子）」（2026-12-19 ユーザー）。"""
+    """個体の呼び方: 「自分のキャラA（長距離因子）」「利用者03さんのキャラC（直線因子）」。"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -978,6 +1010,179 @@ class DisplayNameTest(unittest.TestCase):
         listing = factor_plan.render_individuals(factor_plan.load_individuals(self.root, ["inventory/my.csv"], []))
         self.assertIn("呼び方", listing)
         self.assertIn("自分のテストウマP（長距離因子）", listing)
+
+
+def _card(cid, name, chara, ctype, hints, rarity="SSR"):
+    """テスト用のサポカ（凸4だけ）。"""
+    return {"id": cid, "name": name, "chara": chara, "type": ctype, "rarity_label": rarity,
+            "levels": [{"limit_break": 4, "hint_skills": list(hints)}]}
+
+
+# 本育成のデッキ（6枚）と候補。名前は架空。出どころの文字は 2026-12-19 の実物の uma-checker の CSV の形
+# （サポカは「<キャラ> [<サポカの名前>]」、育成ウマ娘はキャラ名、シナリオはシナリオ名）をまねる
+SWAP_CARDS = [
+    _card(31101, "[服1]テストスピA", "テストスピA", "スピード", ["テスト唯一", "テスト共有"]),
+    _card(31102, "[服2]テストスピB", "テストスピB", "スピード", ["テスト共有", "テストB唯一"]),
+    _card(31103, "[服3]テスト賢C", "テスト賢C", "賢さ", ["テスト賢唯一"]),
+    _card(31104, "[服4]テストパワD", "テストパワD", "パワー", []),
+    _card(31105, "[服5]テストスタE", "テストスタE", "スタミナ", []),
+    _card(31106, "[服6]吾妻", "吾妻", "友人", []),
+    # 候補
+    _card(32001, "[服X]テストウマT", "テストウマT", "スピード", ["テスト新スキル", "テスト直線"]),  # 育成ウマ娘と同じキャラ
+    _card(32002, "[服Y]テストスピF", "テストスピF", "スピード", ["テスト新スキル"]),
+    _card(32003, "[服Z]テスト賢G", "テスト賢G", "賢さ", ["テスト新スキル", "テスト直線"]),
+    _card(32004, "[服W]テストパワH", "テストパワH", "パワー", ["テスト直線"]),
+    _card(32005, "[服V]テスト友人I", "テスト友人I", "友人", ["テスト新スキル"]),
+    _card(32006, "[服U]テストスピJ", "テストスピJ", "スピード", ["テスト唯一", "テスト新スキル"]),
+]
+
+SWAP_DECK_CSV = "\n".join([
+    '"kind","id","value","name","source","hintLevel","requiredSp"',
+    '"setting","character","900101","テストウマT"',
+    '"setting","scenario","shuntaisai","駿大祭シナリオ"',
+    '"support","31101","slot1","テストスピA"',
+    '"support","31102","slot2","テストスピB"',
+    '"support","31103","slot3","テスト賢C"',
+    '"support","31104","slot4","テストパワD"',
+    '"support","31105","slot5","テストスタE"',
+    '"support","900000001","slot6","吾妻"',  # サイトの仮の ID（umasim に無い）。出どころの名前で umasim のサポカに合わせる
+    '"skill","1","1:1:","テスト唯一","テストスピA [服1]","1","100"',
+    '"skill","2","1:1:","テスト共有","テストスピA [服1] / テストスピB [服2]","1","100"',
+    '"skill","3","1:1:","テスト育成","テストスピB [服2] / テストウマT","1","100"',
+    '"skill","4","1:1:","テストシナ","テストスピB [服2] / 駿大祭シナリオ","1","100"',
+    '"skill","5","1:1:","テストB唯一","テストスピB [服2]","1","100"',
+    '"skill","6","1:1:","テスト点なし","テストスピB [服2]","1","100"',
+    '"skill","7","1:1:","テスト賢唯一","テスト賢C [服3]","1","100"',
+    '"skill","8","1:1:","テスト吾妻","吾妻 [服6]","1","100"',
+]) + "\n"
+
+
+class SwapCardsTest(unittest.TestCase):
+    """本育成のサポカ提案: デッキとの入れ替えの比較（差 = 得る分 − 失う分）と、育成ウマ娘と同じキャラの除外（2026-12-20）。"""
+
+    def _run(self, deck=True, **extra):
+        with tempfile.TemporaryDirectory() as root:
+            with io.open(os.path.join(root, "deck.csv"), "w", encoding="utf-8") as f:
+                f.write(SWAP_DECK_CSV)
+            config = {"requirements": [{"skill": "テスト新スキル", "score": 0.1}, {"skill": "テスト直線", "score": 0.2},
+                                       {"skill": "テストB唯一", "score": 0.05}, {"skill": "テストシナ", "score": 0.3},
+                                       {"skill": "テスト育成", "score": 0.3}],
+                      "deck_skill_scores": [{"skill": "テスト唯一", "score": 0.4}, {"skill": "テスト賢唯一", "score": 0.5}],
+                      "today": "2026-12-20"}
+            if deck:
+                config["deck_csv"] = "deck.csv"
+            else:
+                config["trainee"] = "[勝負服]テストウマT"
+            config.update(extra)
+            result = factor_plan.run(config, root, cards=SWAP_CARDS, skills=[], charas=[])
+            md = factor_plan.render_markdown(result, config)
+            factor_plan.write_outputs(result, os.path.join(root, "out"))
+            with io.open(os.path.join(root, "out.サポカ.csv"), encoding="utf-8") as f:
+                card_csv = f.read()
+        sres = result["scenarios"][0]
+        return {c["name"]: c for c in sres["cards"]}, sres, md, card_csv
+
+    def test_same_chara_card_is_excluded(self):
+        cards, sres, md, _ = self._run()
+        self.assertNotIn("[服X]テストウマT", cards)
+        self.assertEqual(sres["card_info"]["excluded_trainee"], ["[服X]テストウマT"])
+        self.assertIn("育成ウマ娘（テストウマT）と同じキャラのサポカは本育成のデッキに入れられない", md)
+
+    def test_sole_source_is_lost(self):
+        cards, sres, _, _ = self._run()
+        # スピードの候補 F（テスト新スキル 0.1）: A を外すとテスト唯一（0.4）を失う。B を外すとテストB唯一（0.05）と点数の無い1本
+        f = cards["[服Y]テストスピF"]
+        self.assertAlmostEqual(f["gain"], 0.1)
+        self.assertEqual(f["remove"], "[服2]テストスピB")
+        self.assertAlmostEqual(f["lose"], 0.05)
+        self.assertAlmostEqual(f["score"], 0.05)
+        self.assertEqual([m["skill"] for m in f["lost"]], ["テストB唯一"])
+        self.assertEqual(f["lost_unscored"], ["テスト点なし"])
+        others = {o["name"]: o["diff"] for o in f["others"]}
+        self.assertAlmostEqual(others["[服1]テストスピA"], 0.1 - 0.4)
+        # 賢さの候補 G: 外せるのは C だけで、組のスキルの点数（deck_skill_scores）のテスト賢唯一 0.5 を失う
+        g = cards["[服Z]テスト賢G"]
+        self.assertAlmostEqual(g["gain"], 0.3)
+        self.assertAlmostEqual(g["lose"], 0.5)
+        self.assertEqual(g["lost"][0]["from"], "組のスキルの点数")
+
+    def test_shared_trainee_scenario_and_candidate_skills_are_not_lost(self):
+        cards, sres, _, _ = self._run()
+        losses = {l["name"]: l for l in sres["card_info"]["losses"]}
+        lost_b = [m["skill"] for m in losses["[服2]テストスピB"]["lost"]]
+        # テスト共有（A にもある）・テスト育成（育成ウマ娘）・テストシナ（シナリオ）は失わない
+        self.assertEqual(lost_b, ["テストB唯一"])
+        # 候補 J は A のテスト唯一を自分でも持つので、A を外しても失わない（得る分にも入れない）
+        j = cards["[服U]テストスピJ"]
+        self.assertEqual(j["remove"], "[服1]テストスピA")
+        self.assertAlmostEqual(j["lose"], 0.0)
+        self.assertEqual([m["skill"] for m in j["matched"]], ["テスト新スキル"])
+
+    def test_order_by_difference_and_outputs(self):
+        cards, sres, md, card_csv = self._run()
+        self.assertEqual([c["name"] for c in sres["cards"]],
+                         ["[服W]テストパワH", "[服U]テストスピJ", "[服Y]テストスピF", "[服Z]テスト賢G"])
+        self.assertIn("入れ替えの比較", md)
+        self.assertIn("数えていないもの", md)
+        self.assertIn("ヒント Lv の変化", md)
+        self.assertIn("外すカード,得る分,失う分,差,得るスキル,失うスキル", card_csv)
+        self.assertIn("入れ替え", card_csv)
+
+    def test_fixed_card_is_not_removed(self):
+        cards, sres, md, _ = self._run()
+        info = sres["card_info"]
+        # 駿大祭の吾妻は既定で固定（仮の ID でも出どころの名前で見分ける）。友人の候補は入れ替えの相手が無いので並ばない
+        self.assertEqual([f["name"] for f in info["fixed"]], ["[服6]吾妻"])
+        self.assertNotIn("[服V]テスト友人I", cards)
+        self.assertEqual(info["no_option"], [{"name": "[服V]テスト友人I", "type": "友人"}])
+        self.assertIn("固定（外さない）: [服6]吾妻", md)
+        # 入力の deck_fixed（キャラ名でもよい）で B を固定すると、F は A を外すしかない
+        cards2, _, _, _ = self._run(deck_fixed=["テストスピB"])
+        self.assertEqual(cards2["[服Y]テストスピF"]["remove"], "[服1]テストスピA")
+        self.assertAlmostEqual(cards2["[服Y]テストスピF"]["score"], 0.1 - 0.4)
+        with self.assertRaises(factor_plan.PlanError):
+            self._run(deck_fixed=["無いカード"])
+
+    def test_same_type_only_and_switch(self):
+        cards, _, _, _ = self._run()
+        # 既定では賢さの G は賢さの C としか入れ替えない
+        self.assertEqual(cards["[服Z]テスト賢G"]["remove"], "[服3]テスト賢C")
+        cards2, sres2, md2, _ = self._run(swap_same_type=False)
+        # 外すと、失う分の無いカード（D・E）と入れ替えられる。固定の吾妻は外さないまま
+        self.assertIn(cards2["[服Z]テスト賢G"]["remove"], ("[服4]テストパワD", "[服5]テストスタE"))
+        self.assertAlmostEqual(cards2["[服Z]テスト賢G"]["score"], 0.3)
+        self.assertNotEqual(cards2["[服V]テスト友人I"]["remove"], "[服6]吾妻")
+        self.assertIn("タイプを問わない", md2)
+
+    def test_without_deck_stays_addition(self):
+        cards, sres, md, card_csv = self._run(deck=False)
+        self.assertEqual(sres["card_info"]["mode"], "add")
+        self.assertIn("入れ替えの比較ではない（デッキが無い）", md)
+        self.assertIn("足し算（デッキが無い。入れ替えの比較ではない）", card_csv)
+        # 足し算のまま（外すカードの分は引かない）。育成ウマ娘と同じキャラのカードは外れる
+        self.assertNotIn("[服X]テストウマT", cards)
+        self.assertAlmostEqual(cards["[服Z]テスト賢G"]["score"], 0.3)
+        self.assertAlmostEqual(cards["[服Y]テストスピF"]["score"], 0.1)
+
+
+    def test_exam_flow_with_deck(self):
+        # 技能試験: 「育成で取れる」○ の行は因子の点数にしないが、デッキから取れなくなれば要件の点数ぶん失う
+        with tempfile.TemporaryDirectory() as root:
+            with io.open(os.path.join(root, "deck.csv"), "w", encoding="utf-8") as f:
+                f.write(SWAP_DECK_CSV)
+            with io.open(os.path.join(root, "exam.csv"), "w", encoding="utf-8") as f:
+                f.write("スキル,点数,点数の出どころ,育成で取れる\n"
+                        "テスト新スキル,100,見本,\n"
+                        "テストB唯一,30,見本,○\n")
+            config = {"requirements": "exam.csv", "deck_csv": "deck.csv", "today": "2026-12-20"}
+            result = factor_plan.run(config, root, cards=SWAP_CARDS, skills=[], charas=[])
+        self.assertEqual([r["skill"] for r in result["requirements"]], ["テスト新スキル"])
+        f = {c["name"]: c for c in result["scenarios"][0]["cards"]}["[服Y]テストスピF"]
+        # A を外すと何も失わない（テスト唯一は点数が無い）。B を外すとテストB唯一 30 を失う
+        self.assertEqual(f["remove"], "[服1]テストスピA")
+        self.assertAlmostEqual(f["score"], 100)
+        others = {o["name"]: o["diff"] for o in f["others"]}
+        self.assertAlmostEqual(others["[服2]テストスピB"], 70)
 
 
 if __name__ == "__main__":

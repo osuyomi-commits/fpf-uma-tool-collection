@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""scripts/exam_efficiency.py のテスト（技能試験の 1 SP あたりの点数の方式。2026-12-19 ユーザー）。
+"""scripts/exam_efficiency.py のテスト（技能試験の 1 SP あたりの点数の方式）。
 
 スキル・点数・SP は、このテストのために手で作った見本（名前も数も架空。ゲームの値ではない）。ネットには出ない。
 実行: リポジトリの直下で  python -m unittest discover -s tests -t .

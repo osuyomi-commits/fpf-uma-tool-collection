@@ -560,6 +560,11 @@ data class RaceSetting(
     // 【派生版で追加】true なら、発動位置は乱数のまま、乱数の出どころだけを用途ごとに分ける（RaceRandom.split）。
     // 同じ種で条件だけを変えたレースを比べるため。既定の false は upstream どおり1本の乱数を共有する
     val splitRandom: Boolean = false,
+    // 【派生版で追加】スキルごとの発動判定（賢さの抽選）の結果の指定（スキルの id → 通すか。2026-12-20）。
+    // スキルの強さを全スキル同じ発動率で比べるため、測る側が「N 回のうちちょうど何回通すか」を決めて渡す。
+    // 載っているスキルも抽選の乱数は引く（そのスキル用の乱数の並び＝発動位置の乱数がずれない）が、通すかはこの値で決める。
+    // 抽選の無いスキル（activateLot が 0）には効かない。既定の null は upstream どおり
+    val forcedLots: Map<String, Boolean>? = null,
 ) : IRaceSetting {
     override val fixRandom get() = skillActivateAdjustment == SkillActivateAdjustment.ALL
     override val runningStyle by lazy { if (oonige) Style.OONIGE else umaStatus.style }

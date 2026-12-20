@@ -38,6 +38,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlin.math.roundToLong
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.time.TimeSource
@@ -63,6 +64,12 @@ import kotlin.time.TimeSource
  *     （"skill:<id>"・"section"・"temptation"・"startDelay"・"downSlope"・"spurt" など）で引くので、同じ種なら対照とスキルありで
  *     同じ値になり、測るスキルを足してもほかの用途の乱数の並びはずれない（レースの途中で状態が分かれた後に引く分は、分かれた状態で引く）。
  *     ALL を指定すると前と同じく全部止める（発動率 100%・random_lot は必ず満たす・区間の速度は中央値）。
+ *   - 【派生版で追加】2026-12-20: 測るスキルの賢さの発動判定は、発動率をそろえる（lot_mode=STRATIFIED、既定）。
+ *     抽選のあるスキルはどれも、走らせる n 回（1組の回数 × S）のうちちょうど round(n × 発動率) 回だけ判定を通す（RaceSetting.forcedLots）。
+ *     発動率はエンジンの式（RaceSetting.skillActivateRate）のままで全スキル同じ。どの回で通すかは組ごとの並べ替え（lotPassed）で決め、
+ *     スキルによらず同じなので、発動位置の分位とは独立。抽選の乱数そのものは引く（そのスキルの発動位置の乱数の並びはずれない）。
+ *     前は各回で抽選を引いていたので、実際に通った割合がスキルごとに理論の発動率から上下にずれ、点数がその分ぶれていた（RANDOM で前と同じ）。
+ *     抽選の無いスキル（固有・ほとんどの緑スキル）と、対照のスキルの抽選は今までどおり（対照のスキルは対照とスキルありで同じ値）。
  *   - 止められない乱数（ゲート・追い比べ・位置取り調整・リード確保・近似条件など）は、種の組 s=0..S-1 で平均する。
  *     組 s・分位 i の種は mixSeed(mixSeed(seed, s), i)（位置が決まっているスキルの j 回目は i=-1-j）。分位ごとに種も変えるので、
  *     組の平均には Q 回分の乱数が入る。
@@ -100,6 +107,8 @@ data class SkillStrengthResult(
     val activatedRate: Double,
     // 発動したペアだけの平均の短縮秒数
     val meanIfActivated: Double?,
+    // 【派生版で追加】発動判定に使った発動率（0〜1。抽選の無いスキルは null。2026-12-20）
+    val lotRate: Double? = null,
 )
 
 /**
@@ -224,7 +233,9 @@ internal fun MeasureSpec.settingForRun(
     count: Int = quantiles,
     key: Long = permutationKey(baseSeed, seedIndex),
 ): RaceSetting {
-    if (quantileMode == QuantileMode.SHARED) return base.copy(activationRate = quantileValue(quantileIndex, count))
+    // 【派生版で追加】測るスキルの発動判定の結果（lot_mode=STRATIFIED のとき。2026-12-20）。分位の入れ方とは別に足す
+    val lots = target?.let { lotOverride(it, seedIndex, quantileIndex) }
+    if (quantileMode == QuantileMode.SHARED) return base.copy(activationRate = quantileValue(quantileIndex, count), forcedLots = lots)
     val rates = HashMap<String, Double>()
     if (quantileIndex >= 0) {
         // 対照のスキル: スキルごとに並べ替えた分位
@@ -235,7 +246,42 @@ internal fun MeasureSpec.settingForRun(
         if (target != null && target.hasRandomPosition()) rates[target.id] = quantileValue(quantileIndex, count)
     }
     // activationRate は入れない（載っていないスキルはそのスキル用の乱数）。乱数は用途ごとに分ける
-    return base.copy(activationRate = null, activationRates = rates, splitRandom = true)
+    return base.copy(activationRate = null, activationRates = rates, splitRandom = true, forcedLots = lots)
+}
+
+/** 【派生版で追加】スキル [skill] の発動判定に使う発動率（抽選の無いスキルは null。2026-12-20） */
+fun MeasureSpec.lotRateOf(skill: SkillData): Double? = if (hasLot(skill)) lotRate else null
+
+/** 【派生版で追加】組 s の「発動判定を通す回」の並びの種（分位の並べ替え・pairSeed とは別の系統。2026-12-20） */
+internal fun lotOrderKey(baseSeed: Long, seedIndex: Int): Long {
+    return RaceRandom.mixSeed(RaceRandom.mixSeed(baseSeed, seedIndex.toLong()), "lotOrder")
+}
+
+/**
+ * 【派生版で追加】測るスキル [target] が、組 [seedIndex] の [runIndex] 回目（0..runs-1）で発動判定を通すか（2026-12-20）。
+ * 1つのスキルを走らせる全部の回 n = runs × S のうち、ちょうど k = round(n × lotRate) 回だけ通す。
+ * 組ごとの数は k を S 組に割り振ったもの（k / S、余りは組 0 から1つずつ）。組の中では、組 s だけで決まる 0..runs-1 の並べ替え π_s で
+ * π_s(runIndex) < 組の数 の回を通す。並べ替えはスキルによらない（同じ発動率・同じ回数のスキルは同じ回で通る）ので、
+ * 発動位置の分位（i 回目に (i+0.5)/Q）とは独立で、どのスキルも同じ回だけ発動判定を通る
+ */
+internal fun MeasureSpec.lotPassed(target: SkillData, seedIndex: Int, runIndex: Int): Boolean {
+    val runs = runsPerSeed(target)
+    val total = (runs.toLong() * seeds * lotRate).roundToLong()
+    val perSeed = total / seeds + (if (seedIndex < total % seeds) 1 else 0)
+    return permutedQuantileIndex(lotOrderKey(baseSeed, seedIndex), "lot", runIndex, runs) < perSeed
+}
+
+/**
+ * 【派生版で追加】レースに入れる発動判定の結果の指定（RaceSetting.forcedLots。2026-12-20）。
+ * STRATIFIED で、測るスキルに抽選があり、発動率が 100% 未満のときだけ指定する（それ以外は null＝エンジンどおり抽選を引く。
+ * 100% なら抽選でも必ず通るので同じ）。[quantileIndex] は settingForRun と同じ（0 以上は分位の回、負は位置が決まっている回 -1-j）
+ */
+internal fun MeasureSpec.lotOverride(target: SkillData, seedIndex: Int, quantileIndex: Int): Map<String, Boolean>? {
+    if (lotMode != LotMode.STRATIFIED || !hasLot(target) || lotRate >= 1.0) return null
+    val runIndex = if (quantileIndex >= 0) quantileIndex else -1 - quantileIndex
+    // skill_activation_positions のポジションキープなしの対照のように、回の数が runsPerSeed と違う使い方では指定しない
+    if (runIndex >= runsPerSeed(target)) return null
+    return mapOf(target.id to lotPassed(target, seedIndex, runIndex))
 }
 
 /** 1レース走らせる（【派生版で変更】2026-12-19: 分位の入れ方を settingForRun にまとめた） */
@@ -344,7 +390,7 @@ suspend fun measureSkillStrength(
                             diffs to activated
                         }
                     }.awaitAll()
-                    aggregate(target, spec.quantileCount(target), runs, perSeed)
+                    aggregate(target, spec.quantileCount(target), runs, perSeed, spec.lotRateOf(target))
                 }
             }.awaitAll()
         }
@@ -421,6 +467,8 @@ internal fun aggregate(
     q: Int,
     runs: Int,
     perSeed: List<Pair<DoubleArray, BooleanArray>>,
+    // 【派生版で追加】発動判定に使った発動率（結果に書くだけ。2026-12-20）
+    lotRate: Double? = null,
 ): SkillStrengthResult {
     val seedMeans = perSeed.map { it.first.average() }
     val s = seedMeans.size
@@ -450,6 +498,7 @@ internal fun aggregate(
         ci95Half = ci,
         activatedRate = activatedCount.toDouble() / pairs,
         meanIfActivated = if (activatedCount > 0) activatedSum / activatedCount else null,
+        lotRate = lotRate,
     )
 }
 
@@ -484,6 +533,9 @@ fun MeasureSpec.conditionsJson(threads: Int): JsonObject = buildJsonObject {
     put("skill_activate_adjustment", skillActivateAdjustment.name)
     // 【派生版で追加】発動位置の分位の割り当て方（2026-12-19）
     put("quantile_mode", quantileMode.name)
+    // 【派生版で追加】測るスキルの発動判定の扱いと、使った発動率（全スキル同じ。2026-12-20）
+    put("lot_mode", lotMode.name)
+    put("lot_rate", lotRate)
     // 【派生版で追加】スパートの選び方（元の不具合を外したか。check_stamina と同じ形）。省略時は false＝外している
     put("original_spurt_choice", originalSpurtChoice)
     putJsonObject("position_keep") {
@@ -565,18 +617,10 @@ fun MeasureOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
     put("format", RESULT_FORMAT)
     put(
         "definition",
-        // 【派生版で変更】2026-12-19: 既定の測り方（発動判定あり・分位はスキルごとに独立）に合わせて書き直した
-        "短縮秒数 = 対照のスキルだけのゴールタイム − 対照＋測るスキルのゴールタイム（秒、正ほど強い）。単騎・同じ種でのペア比較。" +
-                "skill_activate_adjustment が NONE なら、賢さの発動判定（発動しなかったレースは差 0）・区間の速度の乱数・掛かりなどを毎レース引く。" +
-                "位置が乱数で決まるスキルは分位 (i+0.5)/Q で回し（quantile_mode が INDEPENDENT なら、対照のスキルの分位はスキルごとに並べ替えて独立にする）、" +
-                "発動しなかったレースは 0 として平均。位置が決まっているスキルは1組 fixed_position_runs 回。" +
-                "CI95 は種の組 S 個の平均から t 分布で出す。" +
-                // 【派生版で追加】適性・ステータスの比べを頼んだときだけ足す（頼まなければ前と同じ文）
-                (if (spec.variants.isEmpty()) "" else
-                    "aptitude_status_results の短縮秒数 = 今の想定の uma のゴールタイム − uma の適性かステータスを1つだけ変えたゴールタイム" +
-                            "（対照のスキルは両方で持つ。位置が決まっているスキルと同じ回し方・同じ種のペア比較）。" +
-                            "変えたのは入力の uma の値（画面に出るステータス・適性）で、やる気・1200 を超えた分の半減・コースの補正・" +
-                            "緑スキルの加算・適性の補正はエンジンの今の計算のまま。")
+        // 【派生版で変更】2026-12-20: 長い説明をやめ、短くした（測り方の細目は conditions と道具の説明にある）
+        "短縮秒数 = 対照だけのゴールタイム − 対照＋測るスキルのゴールタイム（秒、正ほど強い）。単騎・同じ種のペア比較、CI95 は種の組 S 個から。" +
+                (if (spec.lotMode == LotMode.STRATIFIED) "発動判定のあるスキルは発動率 lot_rate にそろえて測った。" else "発動判定は各回で引いた。") +
+                (if (spec.variants.isEmpty()) "" else "aptitude_status_results は uma の適性かステータスを1つだけ変えたときの短縮秒数。")
     )
     put("conditions", spec.conditionsJson(threads))
     putJsonObject("data") {
@@ -608,6 +652,8 @@ fun MeasureOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
                 }
                 r.seedSd?.let { put("seed_sd", it) }
                 put("activated_rate", r.activatedRate)
+                // 【派生版で追加】発動判定に使った発動率（抽選の無いスキルは書かない＝必ず判定を通る。2026-12-20）
+                r.lotRate?.let { put("lot_rate", it) }
                 r.meanIfActivated?.let { put("mean_seconds_if_activated", it) }
             })
         }
@@ -629,7 +675,7 @@ fun MeasureOutcome.toJson(dataInfo: Map<String, String>): JsonObject = buildJson
 
 /** 結果の表（CSV、UTF-8・ヘッダーつき） */
 fun MeasureOutcome.toCsv(): String = buildString {
-    appendLine("id,name,rarity,sp,random_position,quantiles,runs_per_seed,seeds,n,mean_seconds,ci95_half,ci95_low,ci95_high,seed_sd,activated_rate,mean_seconds_if_activated")
+    appendLine("id,name,rarity,sp,random_position,quantiles,runs_per_seed,seeds,n,mean_seconds,ci95_half,ci95_low,ci95_high,seed_sd,activated_rate,mean_seconds_if_activated,lot_rate")
     results.forEach { r ->
         val cells = listOf(
             r.skill.id,
@@ -648,6 +694,8 @@ fun MeasureOutcome.toCsv(): String = buildString {
             r.seedSd?.toString() ?: "",
             r.activatedRate.toString(),
             r.meanIfActivated?.toString() ?: "",
+            // 【派生版で追加】発動判定に使った発動率（抽選の無いスキルは空。2026-12-20）
+            r.lotRate?.toString() ?: "",
         )
         appendLine(cells.joinToString(","))
     }
