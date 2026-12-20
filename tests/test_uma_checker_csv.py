@@ -722,5 +722,79 @@ class HumanListTest(unittest.TestCase):
             self.assertIn("--awakening-max", err2.getvalue())
 
 
+SETTINGS_CSV = "\ufeff" + "\n".join([
+    '"kind","id","value","name","source","hintLevel","requiredSp"',
+    '"setting","knowledge","kiremono","","","",""',
+    '"setting","character","106701","サトノダイヤモンド","","",""',
+    '"setting","scenarioChoice","shuntaisai","","","",""',
+    '"setting","scenario","shuntaisai","駿大祭シナリオ","","",""',
+    '"setting","course","nakayama","中山","","",""',
+    '"setting","distance","2500","","","",""',
+    '"setting","surface","turf","","","",""',
+    '"setting","turn","right","","","",""',
+    '"setting","season","winter","冬","","",""',
+    '"setting","runningStyle","sashi","差し","","",""',
+    '"setting","weather","sunny","","","",""',
+    '"setting","groundCondition","good","","","",""',
+    '"setting","timeOfDay","day","","","",""',
+    '"setting","mystery","zzz_unknown","","","",""',
+    '"skill","900004","1:1:","テスト因子スキル","","1","120"',
+]) + "\n"
+
+
+class SettingJapaneseTest(unittest.TestCase):
+    """人が見る前提の表は、英語のコードを日本語に読み替える（--json はコードのまま。2026-12-20）。"""
+
+    def setUp(self):
+        self.parsed = uma_checker_csv.parse_text(SETTINGS_CSV)
+        self.text = uma_checker_csv.render_markdown(self.parsed, [], "取得にしたスキル")
+
+    def row(self, label):
+        for line in self.text.splitlines():
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if cells and cells[0] == label:
+                return cells
+        self.fail("%s の行がありません" % label)
+
+    def test_codes_are_read_in_japanese(self):
+        self.assertEqual(self.row("コース")[1], "中山")
+        self.assertEqual(self.row("回り")[1], "右回り")
+        self.assertEqual(self.row("脚質")[1], "差し")
+        self.assertEqual(self.row("切れ者／勉強家")[1], "切れ者")
+        self.assertEqual(self.row("芝／ダート")[1], "芝")
+        self.assertEqual(self.row("距離")[1], "2500m")
+        self.assertEqual(self.row("季節")[1], "冬")
+        self.assertEqual(self.row("天候")[1], "晴")
+        self.assertEqual(self.row("バ場")[1], "良")
+        self.assertEqual(self.row("時間帯")[1], "昼")
+        self.assertEqual(self.row("シナリオ")[1], "駿大祭シナリオ")
+        self.assertEqual(self.row("シナリオの選択")[1], "駿大祭シナリオ")
+
+    def test_no_english_code_is_left_for_known_values(self):
+        table = self.text.split("## サポカ")[0]
+        for code in ("nakayama", "right", "sashi", "kiremono", "scenarioChoice", "shuntaisai", "turf", "winter", "sunny", "good", "day"):
+            self.assertNotIn(code, table)
+
+    def test_character_keeps_id_and_name(self):
+        self.assertEqual(self.row("育成ウマ娘")[1:3], ["106701", "サトノダイヤモンド"])
+
+    def test_unknown_code_is_not_guessed(self):
+        self.assertIn("| mystery | zzz_unknown |", self.text)
+
+    def test_unknown_value_of_known_setting_stays_as_code(self):
+        parsed = uma_checker_csv.parse_text(SETTINGS_CSV.replace(",\"turn\",\"right\"", ",\"turn\",\"straight\""))
+        shown, _name = uma_checker_csv.setting_value_ja(parsed, "turn")
+        self.assertEqual(shown, "straight")
+
+    def test_scenario_choice_without_scenario_row_stays_as_code(self):
+        parsed = uma_checker_csv.parse_text(SETTINGS_CSV.replace('"setting","scenario","shuntaisai","駿大祭シナリオ","","",""\n', ""))
+        self.assertEqual(uma_checker_csv.setting_value_ja(parsed, "scenarioChoice")[0], "shuntaisai")
+
+    def test_json_values_stay_as_codes(self):
+        self.assertEqual(self.parsed["settings"]["course"]["value"], "nakayama")
+        self.assertEqual(self.parsed["settings"]["turn"]["value"], "right")
+        self.assertEqual(self.parsed["settings"]["knowledge"]["value"], "kiremono")
+
+
 if __name__ == "__main__":
     unittest.main()

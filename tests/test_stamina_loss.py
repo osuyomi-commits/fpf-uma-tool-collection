@@ -63,7 +63,7 @@ class PanelsTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"data-panel=", self.html)), 3)
         # 今の想定の組だけが最初に開く
         self.assertEqual(len(re.findall(r" hidden>", self.html)), 2)
-        self.assertRegex(self.html, r'data-i="1" aria-pressed="true">金の回復 1つ')
+        self.assertRegex(self.html, r'data-i="1" aria-pressed="true" title="金の回復 1つ">金の回復 1つ</button>')
 
     def test_axis_is_005_and_same_for_all_sets(self):
         self.assertIn("0.05 秒きざみ", self.html)
@@ -178,6 +178,117 @@ console.log(JSON.stringify({pressed: bs.map(b => b.attrs['aria-pressed']), hidde
         self.assertIn("### 段階0の報告", r)
         for word in ("サポカの ID", "選択式の金・シナリオのイベントの表", "継承固有の行のメモ", "0.05 秒きざみ", "上位30枚"):
             self.assertIn(word, r)
+
+
+class ShortButtonTest(unittest.TestCase):
+    """ボタンは短い名前（L0・L1…）。組の中身は title と図の上の1行。--current は短い名前でも効く（2026-12-20）。"""
+
+    NAMES = ["元の組", "(L1) ＋深呼吸（回復 +1.5%）", "(L2) ＋深呼吸・ペースキープ（回復 +3.0%）",
+             "(L3) ＋深呼吸・ペースキープ・コーナー回復○（回復 +4.5%）", "(L4) L3＋悠々自適（ドトウの選択式の金。曙光を外し、息抜き上手と入れ替え）（回復 +8.5%）"]
+
+    def cases(self, names=None):
+        return [sample_case(n, [[0, 900], [3, 100]]) for n in (names or self.NAMES)]
+
+    def buttons(self, html_text):
+        return re.findall(r'<button type="button" data-i="(\d+)" aria-pressed="(\w+)" title="([^"]*)">([^<]*)</button>', html_text)
+
+    def test_short_names_are_codes_and_first_is_l0(self):
+        self.assertEqual(stamina_loss.short_names(self.NAMES), ["L0", "L1", "L2", "L3", "L4"])
+
+    def test_buttons_are_short_and_title_has_full_name(self):
+        html_text = stamina_loss.render_panels(self.cases(), 0.02)
+        buttons = self.buttons(html_text)
+        self.assertEqual([b[3] for b in buttons], ["L0", "L1", "L2", "L3", "L4"])
+        self.assertEqual([b[2] for b in buttons], self.NAMES)
+        # 長い組の名前がボタンの文字に入らない
+        for b in buttons:
+            self.assertLessEqual(len(b[3]), 3)
+
+    def test_detail_line_above_each_chart(self):
+        html_text = stamina_loss.render_panels(self.cases(), 0.02)
+        self.assertIn("<b>L1</b>　＋深呼吸（回復 +1.5%）", html_text)
+        self.assertIn("<b>L0</b>　元の組", html_text)
+        for panel in html_text.split('<div data-panel=')[1:]:
+            self.assertLess(panel.index("<b>L"), panel.index("<svg"))
+
+    def test_buttons_do_not_stick_out_of_the_frame(self):
+        html_text = stamina_loss.render_panels(self.cases(), 0.02)
+        style = html_text.split("</style>")[0]
+        self.assertIn("box-sizing:border-box", style)
+        self.assertIn("white-space:nowrap", style)
+        self.assertIn("max-width:100%", style)
+
+    def test_current_accepts_full_name_short_name_and_rest(self):
+        def pressed(current):
+            return [b[0] for b in self.buttons(stamina_loss.render_panels(self.cases(), 0.02, current=current)) if b[1] == "true"]
+        self.assertEqual(pressed(self.NAMES[3]), ["3"])
+        self.assertEqual(pressed("L3"), ["3"])
+        self.assertEqual(pressed("l2"), ["2"])
+        self.assertEqual(pressed("＋深呼吸（回復 +1.5%）"), ["1"])
+        self.assertEqual(pressed("L0"), ["0"])
+        self.assertEqual(pressed("元の組"), ["0"])
+        self.assertEqual(pressed("L9"), ["0"])
+        self.assertEqual(pressed(None), ["0"])
+
+    def test_plain_names_stay_when_short_and_fall_back_when_long(self):
+        self.assertEqual(stamina_loss.short_names(["回復なし", "金の回復 1つ"]), ["回復なし", "金の回復 1つ"])
+        self.assertEqual(stamina_loss.short_names(["回復スキルなしの基本の組", "回復スキルを足した組"]), ["組1", "組2"])
+        # 元の組と (b)(c) のような英小文字の記号のときは、元の組のまま
+        self.assertEqual(stamina_loss.short_names(["元の組", "(b) 深呼吸を足す", "(c) ペースキープを足す", "(d0) 外すだけ"]),
+                         ["元の組", "b", "c", "d0"])
+
+    def test_duplicate_short_names_fall_back_to_numbers(self):
+        self.assertEqual(stamina_loss.short_names(["(L1) あ", "(L1) い"]), ["組1", "組2"])
+
+    def test_main_current_short_name(self):
+        data = {"histogram_width": 0.02, "cases": self.cases()}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.stamina.html")
+            with io.open(path, "w", encoding="utf-8") as f:
+                f.write("<script>\nconst DATA = %s;\n</script>" % json.dumps(data, ensure_ascii=False))
+            out = os.path.join(d, "frag.html")
+            self.assertEqual(stamina_loss.main([path, "--current", "L3", "--out", out]), 0)
+            with io.open(out, encoding="utf-8") as f:
+                text = f.read()
+            self.assertEqual([b[0] for b in self.buttons(text) if b[1] == "true"], ["3"])
+
+    def test_c_template_and_engine_chart_use_short_buttons(self):
+        c = read("docs", "report-templates", "C_stamina-check.html")
+        self.assertEqual(re.findall(r'data-i="\d" aria-pressed="\w+" title="[^"]+">(L\d)</button>', c), ["L0", "L1", "L2"])
+        self.assertIn("box-sizing:border-box;width:max-content;max-width:100%", c)
+        e = read("engine", "umasim", "mcp", "src", "main", "resources", "stamina-chart.html")
+        self.assertIn("shortNames", e)
+        self.assertIn("b.title = s", e)
+        self.assertIn('id="lossSetName"', e)
+
+    def test_readme_and_skill_describe_short_names(self):
+        for parts in (("docs", "report-templates", "README.md"), (".claude", "skills", "stamina-check", "SKILL.md")):
+            text = read(*parts)
+            self.assertIn("L0", text, parts)
+            self.assertIn("title", text, parts)
+
+
+class DTemplateWidthTest(unittest.TestCase):
+    """型 D の見本: 割合の数字（100%）が2行に折れない（2026-12-20）。"""
+
+    def test_percent_label_is_wide_enough_and_does_not_wrap(self):
+        d = read("docs", "report-templates", "D_factor-plan.html")
+        m = re.search(r"\.p b\{([^}]*)\}", d)
+        self.assertIsNotNone(m)
+        width = int(re.search(r"width:(\d+)px", m.group(1)).group(1))
+        self.assertGreaterEqual(width, 48)
+        self.assertIn("white-space:nowrap", m.group(1))
+        self.assertIn("flex:none", m.group(1))
+
+    def test_c_and_d_templates_fit_a_phone(self):
+        for name in ("C_stamina-check.html", "D_factor-plan.html"):
+            t = read("docs", "report-templates", name)
+            self.assertIn("@media (max-width:720px)", t, name)
+            self.assertIn("grid-template-columns:minmax(0,1fr)!important", t, name)
+            self.assertIn(".t{display:block;overflow-x:auto}", t, name)
+            # 表の列が1文字ずつに割れないよう、本文の折り返しは break-word（anywhere にしない）
+            self.assertIn("body{overflow-wrap:break-word}", t, name)
+            self.assertNotIn("body{overflow-wrap:anywhere}", t, name)
 
 
 if __name__ == "__main__":

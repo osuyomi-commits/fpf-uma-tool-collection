@@ -44,7 +44,9 @@ tr.on td { font-weight: 600; }
 .seg button { font: inherit; font-size: 14px; color: var(--ink2); background: var(--surface); border: 0; padding: 4px 12px; cursor: pointer; }
 .seg button.on { color: var(--ink); background: var(--line); font-weight: 600; }
 #lossSets { display: flex; flex-wrap: wrap; max-width: 100%; }
+#lossSets { box-sizing: border-box; }
 #lossSets button { white-space: nowrap; border-left: 1px solid var(--line); }
+#lossSetName { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 </style>
 </head>
@@ -68,6 +70,7 @@ tr.on td { font-weight: 600; }
 <section class="card">
   <div class="head"><h2>体力不足で遅れた秒数の分布</h2><div class="seg" id="lossSets"></div></div>
   <p class="sub">同じ乱数で走った1回ずつを比べた差です。横軸は 0.05 秒きざみ。回復の組のボタンで切り替えます</p>
+  <p id="lossSetName"></p>
   <div id="loss"></div><div class="tip"></div>
 </section>
 <section class="card">
@@ -119,11 +122,25 @@ $('axis').querySelectorAll('button').forEach(b => b.onclick = () => {
   $('axis').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   draw();
 });
-// 遅れの分布を回復の組ごとに切り替えるボタン（組が1つならボタンは出さない。上の「回復の組」の選択と連動）
+// ボタンの短い名前。名前の頭の「(L1)」の L1。「元の組」は、ほかが L の番号なら L0。記号が無い名前は 8 文字までならそのまま、長ければ「組N」
+const CODE_RE = /^[(（]([^()（）\s]{1,6})[)）]\s*/;
+const codeOf = s => { const m = String(s).match(CODE_RE); return m ? m[1] : ''; };
+const restOf = s => String(s).replace(CODE_RE, '').trim();
+const shortNames = (() => {
+  const codes = sets.map(codeOf), letters = new Set();
+  let letterOnly = true;
+  codes.forEach(k => { if (!k) return; const m = k.match(/^([A-Za-z])\d+$/); if (m) letters.add(m[1]); else letterOnly = false; });
+  const out = sets.map((s, i) => codes[i] ? codes[i]
+    : (s === '元の組' && letterOnly && letters.size === 1) ? [...letters][0] + '0'
+    : String(s).length <= 8 ? String(s) : '組' + (i + 1));
+  return new Set(out).size === out.length ? out : sets.map((s, i) => '組' + (i + 1));
+})();
+const shortOf = s => shortNames[sets.indexOf(s)];
+// 遅れの分布を回復の組ごとに切り替えるボタン（組が1つならボタンは出さない。上の「回復の組」の選択と連動）。組の中身は title と図の上の1行
 if (sets.length > 1) {
   sets.forEach(s => {
     const b = document.createElement('button');
-    b.textContent = s; b.dataset.s = s;
+    b.textContent = shortOf(s); b.title = s; b.dataset.s = s;
     b.onclick = () => { sel.set.value = s; draw(); };
     $('lossSets').append(b);
   });
@@ -282,6 +299,7 @@ function draw() {
   hist('time', ['enough_time', 'time'], ['var(--enough)', 'var(--usual)'], ['必ず足りる場合', 'いつもどおり'], clock, 'ゴールタイム（左ほど速い）');
   hist('loss', ['loss'], ['var(--usual)'], ['この遅れの回'], v => +v.toFixed(2) + '秒', '遅れ（右ほど遅い。0.05 秒きざみ）', LOSS_STEP);
   $('lossSets').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === String(cur.set)));
+  $('lossSetName').innerHTML = sets.length > 1 ? `<b>${shortOf(cur.set)}</b>　${restOf(cur.set)}` : '';
   $('table').innerHTML = '<tr><th>回復の組</th><th>スタミナ</th><th>デバフ</th><th>最大HP</th><th>回復 名目</th><th>回復 実際</th><th>実効HP 名目</th><th>実効HP 実際</th><th>要るHP</th><th>平均の遅れ</th><th>90%の回はこれ以内</th><th>1秒以上遅れ</th><th>最大スパート率</th></tr>' +
     cases.map(x => `<tr class="${x === cur ? 'on' : ''}"><td>${x.set}</td><td>${x.stamina}</td><td>${x.debuff_percent ? x.debuff_percent + '%' : 'なし'}</td><td>${hp0(x.hp.max_hp.mean)}</td><td>${x.hp.nominal_percent.heal.toFixed(1)}%</td><td>${x.hp.realized.heal_percent.mean.toFixed(1)}%</td><td>${hp0(x.hp.effective_hp_nominal)}</td><td>${hp0(x.hp.effective_hp_realized.mean)}</td><td>${hp0(x.hp.required_hp.mean)}</td><td>${sec(x.time_loss.mean_seconds)}</td><td>${sec(x.loss_quantiles_seconds.p90)}</td><td>${pct(over(x, 1).rate)}</td><td>${pct(x.max_spurt_rate)}</td></tr>`).join('');
 }

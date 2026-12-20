@@ -14,7 +14,8 @@
 読む記録（records/<レギュレーション>/skill-strength/）:
     - 段階1: <コース>_<脚質>_umasim.csv（列は スキル名・短縮秒数・CI95下・CI95上・発動率・条件・入力の前提・データ・日付。
       古い記録は「条件」列が無い）。<コース>_<脚質>_固有と進化_umasim.csv などの別の記録は、--file で指定しない限り読まない。
-      脚質ごとに、飾りの無い名前の 1 つを使う（無ければ、ほかに候補が 1 つだけのとき）。
+      脚質ごとに、飾りの無い名前の 1 つを使う（無ければ、衣装名の飾りつき［Natural Brilliance］キャラ名 の記録が 1 つだけのとき、
+      それも無ければ、ほかに候補が 1 つだけのとき）。同じ脚質に同じ種類の記録が本当に複数あるときだけ止まる（その場合は --file）。
     - 段階2: <コース>_<脚質>[_<育成ウマ娘>]_組の中の点数_umasim.csv（先頭に「回」「区分」列。区分は組の中／組の外）。あれば回を選べる。
     - 適性: <コース>_<脚質>_適性.csv（列は 適性・今の想定・上げた先（下げたときは下げた先）・測った秒数・CI95下・CI95上・測り方 …）。あればタブを出す。
     - ステータス価値: <コース>_<脚質>_ステータス価値.csv（列は ステータス・今の想定・伸ばす量・測った秒数・CI95下・CI95上・測り方 …）。
@@ -38,6 +39,7 @@ import html
 import io
 import json
 import os
+import re
 import sys
 import unicodedata
 from datetime import date
@@ -149,6 +151,11 @@ def parse_name(path):
     return course, style, rest, is_round
 
 
+def is_outfit_label(rest):
+    """ファイル名の残りの語が、衣装名の飾りつきのキャラ名（[Natural Brilliance]サトノダイヤモンド など）1 語かどうか。"""
+    return len(rest) == 1 and re.match(r"^[\[［【].+[\]］】].+", rest[0]) is not None
+
+
 def discover(skill_dir):
     """skill-strength フォルダから、脚質ごとの (段階1の CSV, 回ごとの CSV) を選ぶ。"""
     if not os.path.isdir(skill_dir):
@@ -173,12 +180,17 @@ def discover(skill_dir):
             chosen1[style] = plain[0]
         else:
             # 育成ウマ娘の名前だけが付いたファイルを使う。別の記録（固有と進化など）は除く
-            named = [p for rest, p in cands if rest and not any(t in ("固有と進化",) for t in rest)]
+            named = [(rest, p) for rest, p in cands if rest and not any(t in ("固有と進化",) for t in rest)]
+            # 衣装名の飾りつき（[Natural Brilliance]サトノダイヤモンド など）は、育成ウマ娘の記録として 1 つに見分ける。
+            # 同じ脚質に飾りつきの記録がちょうど 1 つあるときはそれを使い、ほかの名前つきの記録があっても止めない
+            dressed = [(rest, p) for rest, p in named if is_outfit_label(rest)]
+            if len(dressed) == 1:
+                named = dressed
             if len(named) == 1:
-                chosen1[style] = named[0]
+                chosen1[style] = named[0][1]
             elif len(named) > 1:
                 raise ReportError("%s の段階1の記録が複数あります（%s）。--file で読むものを指定してください"
-                                  % (style, "、".join(os.path.basename(p) for p in named)))
+                                  % (style, "、".join(os.path.basename(p) for _rest, p in named)))
         rcands = rounds.get(style, [])
         if rcands:
             rest1 = next((rest for rest, p in stage1.get(style, []) if p == chosen1.get(style)), None)
@@ -580,6 +592,26 @@ details.pre ul{margin:2px 0;padding-left:1.3em}
 .foot b{color:#1b1f24}
 code{background:#f1f3f5;padding:1px 5px;border-radius:3px;font-size:.92em}
 [hidden]{display:none !important}
+.paper,.paper>*{min-width:0}
+details.pre li,details.pre p,.usebar,.foot>div,.lead,.sub,.strip .val{overflow-wrap:anywhere}
+.controls>*{min-width:0}
+.controls select{max-width:100%}
+@media (max-width:720px){
+.page{padding:12px 8px}
+.paper{padding:18px 14px;gap:18px}
+h1{font-size:22px}
+.strip{grid-template-columns:minmax(0,1fr)}
+.strip>div{border-right:none;border-bottom:1px solid #e3e6ea}
+.strip>div:last-child{border-bottom:none}
+.premise-list{columns:1}
+.usebar{grid-template-columns:minmax(0,1fr)}
+.foot{grid-template-columns:minmax(0,1fr)}
+.tabs{flex-wrap:wrap}
+.tab{padding:0 12px}
+.controls input[type=search]{width:100%}
+.count{margin-left:0}
+.why-in{max-width:100%}
+}
 """
 
 JS = r"""

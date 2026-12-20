@@ -517,5 +517,81 @@ class RealRecordsTest(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, res.stderr)
 
 
+class DressedNameTest(unittest.TestCase):
+    """衣装名の飾りつきの記録名（[Natural Brilliance]サトノダイヤモンド）を、1つの記録として見分ける（2026-12-20）。"""
+
+    TAIL = [PREMISE, "umasim派生版 abcd1234", "2099-01-01"]
+
+    def make(self, root, names):
+        sd = os.path.join(root, "2099-01_テスト_試験芝2000", "skill-strength")
+        for name in names:
+            write_csv(os.path.join(sd, name), HEADER_OLD, [["点", "0.3000", "0.2900", "0.3100", "1.000"] + self.TAIL])
+        return sd
+
+    def test_dressed_name_is_chosen_even_with_other_named_records(self):
+        with tempfile.TemporaryDirectory() as root:
+            sd = self.make(root, ["試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_umasim.csv",
+                                  "試験芝2000_差し_サトノの進化を比べる_umasim.csv",
+                                  "試験芝2000_差し_継承固有_土台の上_umasim.csv"])
+            chosen1, _ = skill_report.discover(sd)
+            self.assertEqual(os.path.basename(chosen1["差し"]), "試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_umasim.csv")
+
+    def test_round_file_with_same_dressed_name_is_paired(self):
+        with tempfile.TemporaryDirectory() as root:
+            sd = self.make(root, ["試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_umasim.csv",
+                                  "試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_組の中の点数_umasim.csv",
+                                  "試験芝2000_差し_サトノの進化を比べる_umasim.csv"])
+            chosen1, chosen2 = skill_report.discover(sd)
+            self.assertIn("[Natural Brilliance]サトノダイヤモンド_組の中の点数", chosen2["差し"])
+
+    def test_plain_name_still_wins(self):
+        with tempfile.TemporaryDirectory() as root:
+            sd = self.make(root, ["試験芝2000_差し_umasim.csv", "試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_umasim.csv"])
+            chosen1, _ = skill_report.discover(sd)
+            self.assertEqual(os.path.basename(chosen1["差し"]), "試験芝2000_差し_umasim.csv")
+
+    def test_two_dressed_records_for_the_same_style_stop(self):
+        with tempfile.TemporaryDirectory() as root:
+            sd = self.make(root, ["試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_umasim.csv",
+                                  "試験芝2000_差し_[Dream Journey]サトノダイヤモンド_umasim.csv"])
+            with self.assertRaises(skill_report.ReportError) as cm:
+                skill_report.discover(sd)
+            self.assertIn("複数", str(cm.exception))
+            self.assertIn("--file", str(cm.exception))
+
+    def test_two_plain_named_records_still_stop(self):
+        with tempfile.TemporaryDirectory() as root:
+            sd = self.make(root, ["試験芝2000_差し_比べるA_umasim.csv", "試験芝2000_差し_比べるB_umasim.csv"])
+            with self.assertRaises(skill_report.ReportError):
+                skill_report.discover(sd)
+
+    def test_report_is_made_without_file_option(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make(root, ["試験芝2000_差し_[Natural Brilliance]サトノダイヤモンド_umasim.csv",
+                             "試験芝2000_差し_サトノの進化を比べる_umasim.csv"])
+            reg = os.path.join(root, "2099-01_テスト_試験芝2000")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = skill_report.main([reg, "--date", "2099-01-02"], root=root)
+            self.assertEqual(code, 0)
+            self.assertTrue(os.path.exists(os.path.join(reg, "reports", "2099-01-02_skill-strength_試験芝2000.html")))
+
+
+class PhoneWidthTest(unittest.TestCase):
+    """幅 390px のスマホ幅で枠からはみ出さない（2026-12-20）。"""
+
+    def test_css_collapses_and_wraps_on_a_phone(self):
+        css = skill_report.CSS
+        self.assertIn("@media (max-width:720px)", css)
+        media = css.split("@media (max-width:720px)")[1]
+        self.assertIn(".strip{grid-template-columns:minmax(0,1fr)}", media)
+        self.assertIn(".premise-list{columns:1}", media)
+        self.assertIn(".usebar{grid-template-columns:minmax(0,1fr)}", media)
+        self.assertIn(".tabs{flex-wrap:wrap}", media)
+        # 長い語は折り返す
+        self.assertRegex(css, r"details\.pre li[^{]*\{overflow-wrap:anywhere\}")
+        self.assertIn(".controls select{max-width:100%}", css)
+
+
 if __name__ == "__main__":
     unittest.main()

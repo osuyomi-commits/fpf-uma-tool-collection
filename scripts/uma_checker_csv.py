@@ -46,6 +46,8 @@ CSV の形（2026-12-15 に uma-checker の画面で確かめた範囲）:
     - --alt が無いときは、そのサポカの金のヒント Lv から推定するだけにし、同じサポカのほかの金を「候補かは未確認」として並べる。
 
 決まり:
+    - 人が見る Markdown の前提の表は、setting の値を日本語に読み替えて出す（nakayama→中山・right→右回り・sashi→差し・kiremono→切れ者 など。
+      読み替えの表は SETTING_VALUE_JA。意味の分からないコードは推測で訳さずコードのまま。--json の値はコードのまま）。
     - 必要 SP は CSV の数字をそのまま出す。計算し直すのは、所持スキルの Lv を直した行だけ（上の「所持スキル」）。取得にした行の requiredSp を足した値は、
       画面の下のバーの総 SP と合わないことがある（上位と下位の数え方が未確認のため）。総 SP は画面の数字を正とする。
     - 継承固有（umasim の rarity が inherit。他キャラの固有スキルを因子で継承した版）は、uma-checker の「CSV保存」では
@@ -71,7 +73,7 @@ EXPECTED_HEADER = ["kind", "id", "value", "name", "source", "hintLevel", "requir
 
 # setting の行の id のうち、記録の前提として見せるもの（並び順も兼ねる）
 SETTING_ORDER = [
-    "character", "scenario", "knowledge", "course", "distance", "surface", "turn",
+    "character", "scenario", "scenarioChoice", "knowledge", "course", "distance", "surface", "turn",
     "season", "weather", "groundCondition", "timeOfDay", "runningStyle",
 ]
 
@@ -79,6 +81,7 @@ SETTING_ORDER = [
 SETTING_JA = {
     "character": "育成ウマ娘",
     "scenario": "シナリオ",
+    "scenarioChoice": "シナリオの選択",
     "knowledge": "切れ者／勉強家",
     "course": "コース",
     "distance": "距離",
@@ -89,6 +92,19 @@ SETTING_JA = {
     "groundCondition": "バ場",
     "timeOfDay": "時間帯",
     "runningStyle": "脚質",
+}
+
+# setting の値の日本語の読み替え（人が見る Markdown の前提の表だけに使う。--json の値はコードのまま）。
+# 意味が分かるコードだけを書く。表に無い値は推測で訳さず、コードのまま出す。
+SETTING_VALUE_JA = {
+    "knowledge": {"normal": "なし", "kiremono": "切れ者", "benkyoka": "勉強家"},
+    "surface": {"turf": "芝", "dirt": "ダート"},
+    "turn": {"right": "右回り", "left": "左回り"},
+    "season": {"spring": "春", "summer": "夏", "autumn": "秋", "winter": "冬"},
+    "weather": {"sunny": "晴", "cloudy": "曇", "rainy": "雨", "snowy": "雪"},
+    "groundCondition": {"good": "良"},
+    "timeOfDay": {"day": "昼"},
+    "runningStyle": {"nige": "逃げ", "senko": "先行", "sashi": "差し", "oikomi": "追込"},
 }
 
 # 継承固有（uma-checker の外で見込む）------------------------------------------------------
@@ -971,6 +987,27 @@ def render_owned_markdown(report):
     return "\n".join(lines)
 
 
+def setting_value_ja(parsed, key):
+    """setting の値を人が読める日本語にして (値, 名前) を返す。--json の値は変えない。
+    読み替えの表にある値はその訳。距離の数字は「2500m」。シナリオの選択は同じ値の scenario の行の名前。
+    表に無い英字のコードは、CSV の name 列が入っているときだけその名前、無ければコードのまま（推測で訳さない）。
+    ID のような数字は、そのまま値に出して名前を別の欄に出す。"""
+    item = parsed["settings"][key]
+    value, name = item["value"], item["name"]
+    shown = SETTING_VALUE_JA.get(key, {}).get(value)
+    if shown is None and key == "distance" and value.isdigit():
+        shown = value + "m"
+    if shown is None and key == "scenarioChoice":
+        same = parsed["settings"].get("scenario")
+        if same and same["value"] == value and same["name"]:
+            shown = same["name"]
+    if shown is None and name and re.fullmatch(r"[A-Za-z][A-Za-z_\-]*", value):
+        shown = name
+    if shown is None:
+        shown = value
+    return shown, ("" if name == shown else name)
+
+
 def render_markdown(parsed, rows, title, inherit=None, gold_report=None):
     """前提・サポカ・スキルの表を Markdown にする。inherit があれば継承固有の表を別に足す。
     サポカの ID・選択式の金・シナリオのイベントの選択は人が見る一覧に出さない（gold_report は後方互換のため受けるだけ。--json に入る）。"""
@@ -978,8 +1015,8 @@ def render_markdown(parsed, rows, title, inherit=None, gold_report=None):
     keys = [k for k in SETTING_ORDER if k in parsed["settings"]]
     keys += [k for k in parsed["settings"] if k not in keys]
     for key in keys:
-        item = parsed["settings"][key]
-        out.append("| %s | %s | %s |" % (_cell(SETTING_JA.get(key, key)), _cell(item["value"]), _cell(item["name"])))
+        shown, name = setting_value_ja(parsed, key)
+        out.append("| %s | %s | %s |" % (_cell(SETTING_JA.get(key, key)), _cell(shown), _cell(name)))
     # サポカの ID は人が見る一覧に出さない（--json の supports には残る）。選択式の金・シナリオのイベントの選択の表も出さない
     out += ["", "## サポカ（CSV の support の行）", "", "| 枠 | 名前 |", "|---|---|"]
     for card in parsed["supports"]:
