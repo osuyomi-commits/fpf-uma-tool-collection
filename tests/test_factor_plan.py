@@ -1242,5 +1242,114 @@ class SwapCardsTest(unittest.TestCase):
         self.assertAlmostEqual(others["[服2]テストスピB"], 70)
 
 
+# deck_text: 今の uma-checker のテキストのコピー（取得スキル全て・因子要件のみ）＋前提の JSON。名前は架空。
+# 必要 SP は umasim のデータから数えるので、スキルのデータ（白・sp 100・系統なし）も渡す。知識なし・Lv0 で 1 本 100。
+TEXT_DECK_SKILLS = [{"id": str(700 + i), "name": n, "rarity": "normal", "group": 7000 + i, "sp": 100} for i, n in enumerate(
+    ["テスト唯一", "テスト共有", "テストB唯一", "テスト点なし", "テスト賢唯一", "テスト育成", "テストシナ", "テスト吾妻", "テスト因子"])]
+TEXT_DECK_CHARAS = [{"id": 900101, "name": "[勝負服]テストウマT", "chara_id": 9001, "chara_name": "テストウマT", "image_color": "",
+                     "variants": [{"rarity": 3, "rank": 5, "skills": []}]}]
+# スキルは1つの節にしか出ない（テスト共有は A と B の両方で取れるが、テキストには A だけ）。テストデバフは umasim のデータに無い（sp で渡す）
+TEXT_DECK_FULL = "\r\n".join([
+    "合計スキル数: 10", "総SP: 950pt（現在のヒント・割引設定）", "",
+    "育成イベント（1スキル）", "テスト育成（Lv 0）", "",
+    "シナリオ（1スキル）", "テストシナ（Lv 0）", "",
+    "サポカ1：テストスピA（2スキル）", "テスト唯一（Lv 0）", "テスト共有（Lv 0）", "",
+    "サポカ2：テストスピB（2スキル）", "テストB唯一（Lv 0）", "テスト点なし（Lv 0）", "",
+    "サポカ3：テスト賢C（1スキル）", "テスト賢唯一（Lv 0）", "",
+    "サポカ6：吾妻（1スキル）", "テスト吾妻（Lv 0）", "",
+    "汎用速度スキル（2スキル）", "テスト因子（Lv 0）", "テストデバフ（Lv 0）",
+]) + "\r\n"
+TEXT_DECK_FACTOR = "\n".join([
+    "合計スキル数: 1", "総SP: 950pt（取得スキル全体・現在のヒント・割引設定）", "", "Tier 未分類（1スキル）", "テスト因子（Lv 0）", "",
+    "継承固有スキルのSP合計: 0pt",
+]) + "\n"
+TEXT_DECK_PREMISE = {"character": "[勝負服]テストウマT", "knowledge": "なし", "scenario": "駿大祭",
+                     "supports": ["[服1]テストスピA", "[服2]テストスピB", "[服3]テスト賢C", "[服4]テストパワD", "[服5]テストスタE", "[服6]吾妻"]}
+
+
+class DeckTextTest(unittest.TestCase):
+    """入力の deck_text（テキストのコピー＋前提の JSON）でも、deck_csv と同じようにデッキを使うこと。"""
+
+    def _run(self, **extra):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "plan"))
+            for name, body in (("full.txt", TEXT_DECK_FULL), ("factor.txt", TEXT_DECK_FACTOR),
+                               ("premise.json", json.dumps(TEXT_DECK_PREMISE, ensure_ascii=False)), ("deck.csv", SWAP_DECK_CSV)):
+                with io.open(os.path.join(root, "plan", name), "w", encoding="utf-8", newline="") as f:
+                    f.write(body)
+            config = {"requirements": [{"skill": "テスト新スキル", "score": 0.1}, {"skill": "テスト直線", "score": 0.2},
+                                       {"skill": "テストB唯一", "score": 0.05}, {"skill": "テストシナ", "score": 0.3},
+                                       {"skill": "テスト育成", "score": 0.3}],
+                      "deck_skill_scores": [{"skill": "テスト唯一", "score": 0.4}, {"skill": "テスト賢唯一", "score": 0.5}],
+                      "deck_text": {"text": "plan/full.txt", "factor_text": "plan/factor.txt", "premise": "plan/premise.json",
+                                    "sp": {"テストデバフ": 50}},
+                      "today": "2026-12-22"}
+            config.update(extra)
+            result = factor_plan.run(config, root, cards=SWAP_CARDS, skills=TEXT_DECK_SKILLS, charas=TEXT_DECK_CHARAS)
+            md = factor_plan.render_markdown(result, config)
+        self.result = result
+        sres = result["scenarios"][0]
+        return {c["name"]: c for c in sres["cards"]}, sres, md
+
+    def test_deck_trainee_and_fixed_card(self):
+        cards, sres, md = self._run()
+        info = sres["card_info"]
+        self.assertEqual(info["mode"], "swap")
+        # 育成ウマ娘は前提の JSON の character（衣装の名前）から引く
+        self.assertEqual(info["trainee_chara"], "テストウマT")
+        self.assertEqual(info["trainee_from"], "uma-checker のテキストの前提の育成ウマ娘")
+        self.assertNotIn("[服X]テストウマT", cards)
+        # シナリオ（前提の scenario: 駿大祭）で吾妻を固定にする
+        self.assertEqual([f["name"] for f in info["fixed"]], ["[服6]吾妻"])
+        self.assertIn("固定（外さない）: [服6]吾妻", md)
+
+    def test_swap_uses_sources_from_section_titles(self):
+        cards, sres, _md = self._run()
+        # B を外すとテストB唯一（0.05）と点数の無いテスト点なしを失う。育成イベント・シナリオの行は失わない
+        f = cards["[服Y]テストスピF"]
+        self.assertEqual(f["remove"], "[服2]テストスピB")
+        self.assertAlmostEqual(f["lose"], 0.05)
+        self.assertEqual(f["lost_unscored"], ["テスト点なし"])
+        self.assertAlmostEqual(cards["[服Z]テスト賢G"]["lose"], 0.5)
+        losses = {l["name"]: l for l in sres["card_info"]["losses"]}
+        self.assertEqual([m["skill"] for m in losses["[服2]テストスピB"]["lost"]], ["テストB唯一"])
+
+    def test_second_card_source_is_filled_from_card_data(self):
+        # テキストの出どころは最初の1枚だけ。デッキのほかのサポカのスキル欄にもあれば、そのサポカも出どころに足す
+        def card(cid, name, hints):
+            return {"id": cid, "name": name, "type": "スピード", "levels": [{"limit_break": 4, "hint_skills": hints}]}
+        cards = [card(1, "[服1]テストA", ["テスト共通", "テストA唯一"]), card(2, "[服2]テストB", ["テスト共通", "テストに無い"])]
+        rows = [{"name": n, "id": n, "acquired": True, "sources": ["テストA [服1]"]} for n in ("テスト共通", "テストA唯一")]
+        parsed = {"input_kind": "text", "settings": {}, "skills": rows,
+                  "supports": [{"card_id": "1", "name": "テストA"}, {"card_id": "2", "name": "テストB"}]}
+        got = {p["name"]: p["cards"] for p in factor_plan.build_deck(parsed, cards)["providers"].values()}
+        self.assertEqual(got, {"テスト共通": {0, 1}, "テストA唯一": {0}})
+        # CSV は出どころが全部入っているので足さない
+        got = {p["name"]: p["cards"] for p in factor_plan.build_deck(dict(parsed, input_kind="csv"), cards)["providers"].values()}
+        self.assertEqual(got["テスト共通"], {0})
+
+    def test_deck_skills_are_marked(self):
+        self._run(requirements=[{"skill": "テストシナ", "score": 0.3}, {"skill": "テスト因子", "score": 0.2}])
+        # 出どころのある行（デッキで取れる）だけが deck の印。カテゴリの節の行（因子要件など）は印なし
+        flags = {r["skill"]: r["deck"] for r in self.result["requirements"]}
+        self.assertEqual(flags, {"テストシナ": True, "テスト因子": False})
+
+    def test_input_errors(self):
+        with self.assertRaises(factor_plan.PlanError):
+            self._run(deck_csv="plan/deck.csv")
+        with self.assertRaises(factor_plan.PlanError):
+            self._run(deck_text={"text": "plan/full.txt"})
+        with self.assertRaises(factor_plan.PlanError):
+            self._run(deck_text={"text": "plan/full.txt", "premise": "plan/premise.json", "unknown": 1})
+        with self.assertRaises(factor_plan.PlanError):
+            self._run(deck_text={"text": "plan/full.txt", "premise": "plan/premise.json", "sp": ["テストデバフ:50"]})
+        # sp が無いと、データに無いスキルを総SP との差から決める（50）。合わなければ uma_checker_csv が止める
+        cards, _sres, _md = self._run(deck_text={"text": "plan/full.txt", "factor_text": "plan/factor.txt", "premise": "plan/premise.json"})
+        self.assertIn("[服Y]テストスピF", cards)
+        with self.assertRaises(factor_plan.uma_checker_csv.CheckerCsvError):
+            self._run(deck_text={"text": "plan/full.txt", "factor_text": "plan/factor.txt", "premise": "plan/premise.json",
+                                 "sp": {"テストデバフ": 51}})
+
+
 if __name__ == "__main__":
     unittest.main()

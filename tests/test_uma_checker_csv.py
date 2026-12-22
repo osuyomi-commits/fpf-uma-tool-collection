@@ -784,5 +784,531 @@ class SettingJapaneseTest(unittest.TestCase):
         self.assertEqual(self.parsed["settings"]["knowledge"]["value"], "kiremono")
 
 
+# テキストの入力（2026-12-22 以降の uma-checker の「取得スキル全て」「因子要件のみ」のコピー＋前提の JSON）-----------------
+# 見本の名前・ID・SP は架空。umasim の sp は累積（◎ 200 = ◎ 110 ＋ ○ 90、金 360 = 金 180 ＋ 下位の白 180）。
+TEXT_SKILLS = [
+    {"id": "600001", "name": "テスト右回り◎", "rarity": "normal", "group": 6000, "sp": 200},
+    {"id": "600002", "name": "テスト右回り○", "rarity": "normal", "group": 6000, "sp": 90},
+    # × は下位にしない
+    {"id": "600003", "name": "テスト右回り×", "rarity": "minus", "group": 6000, "sp": 50},
+    {"id": "600004", "name": "テスト右回りの鬼", "rarity": "rare", "group": 6000, "sp": 330},
+    {"id": "600011", "name": "テスト金", "rarity": "rare", "group": 6001, "sp": 360},
+    {"id": "600012", "name": "テスト白", "rarity": "normal", "group": 6001, "sp": 180},
+    # 同じ sp の進化スキルは下位にも上位にもしない
+    {"id": "600013", "name": "テスト金の進化", "rarity": "evo", "group": 6001, "sp": 360},
+    # 切れ者 Lv2 は 70%。浮動小数点で 170 × (0.8 − 0.1) を掛けると 118 になるが、サイトは 119
+    {"id": "600021", "name": "テスト直線", "rarity": "normal", "group": 6002, "sp": 170},
+    {"id": "600031", "name": "テスト単独", "rarity": "normal", "group": 6003, "sp": 70},
+    {"id": "600041", "name": "テスト所持", "rarity": "normal", "group": 6004, "sp": 150},
+    {"id": "600051", "name": "テスト同名", "rarity": "normal", "group": 6005, "sp": 100},
+    {"id": "600052", "name": "テスト同名", "rarity": "rare", "group": 6006, "sp": 200},
+]
+
+TEXT_CHARAS = [
+    {"id": 900201, "name": "[試験服]テキストウマ", "chara_id": 9002, "chara_name": "テキストウマ", "image_color": "", "variants": [
+        {"rarity": 3, "rank": 5, "skills": ["テスト所持", "テスト白"]},
+    ]},
+]
+
+TEXT_CARDS = [{"id": 30001, "name": "[甲]テストカード", "chara": "テストカード"}]
+
+# 必要 SP（切れ者）: テスト所持 Lv1 150×80%=120、テスト白 Lv3 180×60%=108、テスト金 Lv5→金は Lv3 まで (360−180)×60%=108、
+# テスト直線 Lv2 170×70%=119、テスト右回り◎ Lv5 200×50%=100、テスト単独 Lv5 70×50%=35。和 590 ＋ 継承固有 240 = 830
+FULL_TEXT = "\r\n".join([
+    "合計スキル数: 8",
+    "総SP: 830pt（現在のヒント・割引設定）",
+    "",
+    "ウマ娘所持スキル（2スキル）",
+    "テスト所持（Lv 1）",
+    "テスト白（Lv 3）",
+    "",
+    "シナリオ（1スキル）",
+    "テスト金（Lv 5）",
+    "",
+    "サポカ1：テストカード（1スキル）",
+    "テスト直線（Lv 2）",
+    "",
+    "パッシブ（2スキル）",
+    "テスト右回り◎（Lv 5）",
+    "テスト単独（Lv 5）",
+    "",
+    "継承固有（2スキル）",
+    "継承固有（Lv 3）",
+    "継承固有（Lv 3）",
+]) + "\r\n"
+
+# 「因子要件のみ」では ◎ のスキルが ○ の名前で出る。因子要件 Lv3: 200×60%+70×60%=162、Lv5: 100+35=135、取得元 590−135=455
+FACTOR_TEXT = "\n".join([
+    "合計スキル数: 2",
+    "総SP: 830pt（取得スキル全体・現在のヒント・割引設定）",
+    "",
+    "Tier 未分類（2スキル）",
+    "テスト右回り○（Lv 5）",
+    "テスト単独（Lv 5）",
+    "",
+    "因子要件SP（ヒントLv3）: 162pt",
+    "因子要件SP（ヒントLv5）: 135pt",
+    "育成ウマ娘・サポカ・シナリオから取得するスキルのSP合計: 455pt（現在のヒント設定）",
+    "継承固有スキルのSP合計: 240pt",
+    "総合計（Lv3因子要件＋取得元＋継承固有）: 857pt",
+    "総合計（Lv5因子要件＋取得元＋継承固有）: 830pt",
+]) + "\n"
+
+PREMISE = {"character": "[試験服]テキストウマ", "knowledge": "切れ者", "course": "中山", "distance": 2500, "surface": "芝",
+           "turn": "右回り", "runningStyle": "差し", "supports": ["[甲]テストカード", "[乙]ほかのカード"]}
+
+
+def text_parsed_sp(full=FULL_TEXT, factor=FACTOR_TEXT, premise=None, inherit_sp=None, sp=None):
+    return uma_checker_csv.parse_text_inputs(full, factor, dict(PREMISE) if premise is None else premise, text_data(), inherit_sp, sp)
+
+
+def text_data():
+    return {"meta": {"fetched_at": "テスト", "commit": "abcdef1234"}, "skills": TEXT_SKILLS + INHERIT_SKILLS,
+            "charas": TEXT_CHARAS, "cards": TEXT_CARDS}
+
+
+def text_parsed(full=FULL_TEXT, factor=FACTOR_TEXT, premise=None, inherit_sp=None):
+    return uma_checker_csv.parse_text_inputs(full, factor, dict(PREMISE) if premise is None else premise, text_data(), inherit_sp)
+
+
+def text_rows(parsed):
+    return dict((s["name"], s) for s in parsed["skills"])
+
+
+class RequiredSpTest(unittest.TestCase):
+    """必要 SP の数え方（素の SP の和 × 割引の千分率 ÷ 1000 の切り捨て）。"""
+
+    def setUp(self):
+        self.index = uma_checker_csv._group_index(TEXT_SKILLS)
+        self.by_name = dict((s["name"], s) for s in TEXT_SKILLS if s["name"] != "テスト同名")
+
+    def sp(self, name, lv, knowledge="kiremono", shown=None):
+        return uma_checker_csv.required_sp(self.by_name[name], self.index, lv, knowledge, shown)
+
+    def test_own_sp_subtracts_the_largest_lower_white(self):
+        own = lambda n: uma_checker_csv.own_sp(self.by_name[n], self.index)  # noqa: E731
+        self.assertEqual((own("テスト右回り◎"), own("テスト右回り○"), own("テスト右回りの鬼"), own("テスト金")), (110, 90, 130, 180))
+
+    def test_white_with_lower_counts_both_and_gold_counts_itself_only(self):
+        self.assertEqual(self.sp("テスト右回り◎", 5), 100)        # (110 + 90) × 50%
+        self.assertEqual(self.sp("テスト右回りの鬼", 3), 78)      # 130 × 60%（下位の白を含まない）
+
+    def test_gold_hint_level_is_capped_at_3(self):
+        self.assertEqual(self.sp("テスト金", 5), self.sp("テスト金", 3))
+        self.assertEqual(self.sp("テスト金", 5), 108)
+
+    def test_integer_floor_matches_the_site(self):
+        # 浮動小数点で掛けると 118。サイトは 119
+        self.assertEqual(self.sp("テスト直線", 2), 119)
+
+    def test_all_knowledge_tables(self):
+        self.assertEqual([self.sp("テスト右回り◎", lv, "benkyoka") for lv in range(6)], [192, 172, 152, 132, 122, 112])
+        self.assertEqual([self.sp("テスト右回り◎", lv, "normal") for lv in range(6)], [200, 180, 160, 140, 130, 120])
+        # 継承固有の表（INHERIT_DISCOUNT）と同じ割引
+        for key, code in (("kiremono", "kiremono"), ("benkyo", "benkyoka"), ("none", "normal")):
+            table = uma_checker_csv.INHERIT_DISCOUNT[key][1]
+            self.assertEqual([self.sp("テスト右回り◎", lv, code) for lv in range(6)], [200 * pct // 100 for pct in table])
+
+    def test_name_ending_with_circle_counts_the_lower_only(self):
+        # 古い CSV では ◎ の ID に ○ の名前が付き、○ の分だけが出ていた
+        self.assertEqual(self.sp("テスト右回り◎", 3, shown="テスト右回り○"), 54)
+
+
+class TextParseTest(unittest.TestCase):
+    """テキストの読み方。"""
+
+    def test_sections_and_crlf(self):
+        full = uma_checker_csv.parse_checker_text(FULL_TEXT)
+        self.assertEqual((full["total_count"], full["total_sp"]), (8, 830))
+        self.assertEqual([s["title"] for s in full["sections"]],
+                         ["ウマ娘所持スキル", "シナリオ", "サポカ1：テストカード", "パッシブ", "継承固有"])
+        self.assertEqual(full["sections"][0]["rows"][0]["name"], "テスト所持")
+        self.assertEqual(full["sections"][0]["rows"][0]["hint_level"], 1)
+
+    def test_factor_sums(self):
+        factor = uma_checker_csv.parse_checker_text(FACTOR_TEXT, "因子要件のみ")
+        self.assertEqual(factor["sums"], {"factor_lv3": 162, "factor_lv5": 135, "source": 455, "inherit": 240,
+                                          "total_lv3": 857, "total_lv5": 830})
+
+    def test_cut_copy_stops(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            uma_checker_csv.parse_checker_text(FULL_TEXT.replace("テスト単独（Lv 5）\r\n", ""))
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            uma_checker_csv.parse_checker_text(FULL_TEXT.replace("合計スキル数: 8", "合計スキル数: 9"))
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            uma_checker_csv.parse_checker_text(FULL_TEXT.replace("総SP: 830pt", "そうSP 830"))
+
+    def test_premise_codes_and_unknown_key(self):
+        settings, supports, knowledge = uma_checker_csv.parse_premise(PREMISE)
+        self.assertEqual(knowledge, "kiremono")
+        self.assertEqual(settings["turn"], {"value": "right", "name": "右回り"})
+        self.assertEqual(settings["runningStyle"]["value"], "sashi")
+        self.assertEqual(settings["distance"]["value"], "2500")
+        self.assertEqual([c["slot"] for c in supports], ["slot1", "slot2"])
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            uma_checker_csv.parse_premise(dict(PREMISE, runnigStyle="差し"))
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            uma_checker_csv.parse_premise(dict(PREMISE, knowledge="天才"))
+
+
+class TextInputTest(unittest.TestCase):
+    """必要 SP を数えて総SP と照らすこと。"""
+
+    def test_required_sp_and_totals(self):
+        parsed = text_parsed()
+        rows = text_rows(parsed)
+        self.assertEqual(dict((n, rows[n]["required_sp"]) for n in ("テスト所持", "テスト白", "テスト金", "テスト直線", "テスト右回り◎", "テスト単独")),
+                         {"テスト所持": 120, "テスト白": 108, "テスト金": 108, "テスト直線": 119, "テスト右回り◎": 100, "テスト単独": 35})
+        check = parsed["text_check"]
+        self.assertEqual((check["computed_total_sp"], check["site_total_sp"], check["inherit_sp"]), (830, 830, 240))
+        self.assertEqual([(c["computed"], c["site"]) for c in check["checks"]], [(830, 830), (135, 135), (162, 162), (455, 455)])
+        self.assertEqual(parsed["settings"]["knowledge"]["value"], "kiremono")
+        self.assertEqual(parsed["input_kind"], "text")
+
+    def test_factor_marks_absorb_double_and_single_circle(self):
+        rows = text_rows(text_parsed())
+        self.assertTrue(rows["テスト右回り◎"]["factor_mark"])
+        self.assertTrue(rows["テスト単独"]["factor_mark"])
+        self.assertFalse(rows["テスト金"]["factor_mark"])
+
+    def test_sources_from_section_titles(self):
+        parsed = text_parsed()
+        rows = text_rows(parsed)
+        self.assertEqual(rows["テスト所持"]["sources"], [uma_checker_csv.OWNED_SOURCE_LABEL])
+        self.assertEqual(rows["テスト金"]["sources"], ["シナリオ"])
+        # 前提の同じ枠のサポカの名前と合わせて、CSV と同じ「キャラ [称号]」の形
+        self.assertEqual(rows["テスト直線"]["sources"], ["テストカード [甲]"])
+        self.assertEqual(rows["テスト右回り◎"]["sources"], [])
+        self.assertEqual(parsed["text_check"]["categories"], ["パッシブ"])
+        self.assertEqual(parsed["supports"][0]["card_id"], "30001")
+        self.assertEqual(parsed["supports"][1]["card_id"], "")
+
+    def test_character_is_like_csv(self):
+        # CSV の character の行と同じ形（value＝衣装の ID・name＝衣装の名前）。引けなければ両方に前提の値
+        self.assertEqual(text_parsed()["settings"]["character"], {"value": "900201", "name": "[試験服]テキストウマ"})
+        other = text_parsed(premise=dict(PREMISE, character="[別服]だれか"))["settings"]["character"]
+        self.assertEqual(other, {"value": "[別服]だれか", "name": "[別服]だれか"})
+
+    def test_load_text_with_given_data_and_sp_dict(self):
+        with tempfile.TemporaryDirectory() as root:
+            paths = []
+            for name, body in (("full.txt", FULL_DEBUFF), ("premise.json", json.dumps(PREMISE, ensure_ascii=False))):
+                paths.append(os.path.join(root, name))
+                with io.open(paths[-1], "w", encoding="utf-8", newline="") as f:
+                    f.write(body)
+            parsed = uma_checker_csv.load_text(paths[0], None, paths[1], root, inherit_sp=240, sp_args={"テストデバフ": 35},
+                                               data=text_data())
+        self.assertEqual(text_rows(parsed)["テストデバフ"]["sp_from"], "manual")
+        self.assertTrue(parsed["owned_skills"]["applied"])
+
+    def test_inherit_rows_have_no_individual_sp(self):
+        parsed = text_parsed()
+        inherit = [s for s in parsed["skills"] if s["id"].startswith("inheritance-unique")]
+        self.assertEqual([s["id"] for s in inherit], ["inheritance-unique-1", "inheritance-unique-2"])
+        self.assertTrue(all(s["required_sp"] is None and s["hint_level"] == 3 for s in inherit))
+
+    def test_knowledge_is_decided_from_total_when_missing(self):
+        premise = dict(PREMISE)
+        del premise["knowledge"]
+        check = text_parsed(premise=premise)["text_check"]
+        self.assertEqual((check["knowledge"], check["knowledge_from"]), ("kiremono", "総SP から決めた"))
+
+    def test_knowledge_cannot_be_decided_stops(self):
+        premise = dict(PREMISE)
+        del premise["knowledge"]
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(full=FULL_TEXT.replace("総SP: 830pt", "総SP: 831pt"), factor=None, premise=premise, inherit_sp=240)
+        self.assertIn("本人に聞いて", str(cm.exception))
+
+    def test_wrong_knowledge_stops_with_hint(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(premise=dict(PREMISE, knowledge="勉強家"))
+        self.assertIn("切れ者 で数えると合います", str(cm.exception))
+
+    def test_total_mismatch_stops_with_difference(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(full=FULL_TEXT.replace("総SP: 830pt", "総SP: 849pt"), factor=None, inherit_sp=240)
+        message = str(cm.exception)
+        self.assertIn("数えた和 830・サイト 849・差 -19", message)
+        self.assertIn("数え方に仮定が入る行", message)
+
+    def test_factor_sum_mismatch_stops(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(factor=FACTOR_TEXT.replace("因子要件SP（ヒントLv5）: 135pt", "因子要件SP（ヒントLv5）: 136pt"))
+        self.assertIn("因子要件SP（ヒントLv5）", str(cm.exception))
+
+    def test_ambiguous_name_stops(self):
+        full = FULL_TEXT.replace("テスト単独（Lv 5）", "テスト同名（Lv 5）")
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(full=full, factor=None, inherit_sp=240)
+        self.assertIn("同じ名前が 2 件", str(cm.exception))
+
+    def test_inherit_sp_needs_factor_text_or_option(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(factor=None)
+        self.assertIn("--inherit-sp", str(cm.exception))
+        parsed = text_parsed(factor=None, inherit_sp=240)
+        self.assertEqual(parsed["text_check"]["inherit_from"], "--inherit-sp")
+        self.assertFalse(any(s["factor_mark"] for s in parsed["skills"]))
+        with self.assertRaises(uma_checker_csv.CheckerCsvError):
+            text_parsed(inherit_sp=200)
+
+    def test_lower_of_acquired_white_is_not_counted(self):
+        # ◎ と ○ を両方取得にすると、○ は総SP に数えない（◎ 100 だけ）。金の下位の白は数える（上の見本のテスト白）
+        full = "\n".join(["合計スキル数: 2", "総SP: 100pt（現在のヒント・割引設定）", "", "パッシブ（2スキル）",
+                          "テスト右回り◎（Lv 5）", "テスト右回り○（Lv 5）"]) + "\n"
+        parsed = text_parsed(full=full, factor=None)
+        rows = text_rows(parsed)
+        self.assertEqual(rows["テスト右回り○"]["required_sp"], 45)
+        self.assertFalse(rows["テスト右回り○"]["counted_in_total"])
+        self.assertTrue(rows["テスト右回り◎"]["counted_in_total"])
+        self.assertEqual(parsed["text_check"]["computed_total_sp"], 100)
+
+    def test_factor_circle_with_both_acquired_stops(self):
+        full = "\n".join(["合計スキル数: 2", "総SP: 100pt（現在のヒント・割引設定）", "", "パッシブ（2スキル）",
+                          "テスト右回り◎（Lv 5）", "テスト右回り○（Lv 5）"]) + "\n"
+        factor = "\n".join(["合計スキル数: 1", "総SP: 100pt（取得スキル全体）", "", "Tier 未分類（1スキル）", "テスト右回り○（Lv 5）"]) + "\n"
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed(full=full, factor=factor)
+        self.assertIn("どちらが因子要件か分かりません", str(cm.exception))
+
+    def test_owned_skill_lv_is_raised_but_sp_stays(self):
+        parsed = text_parsed()
+        report = uma_checker_csv.apply_owned_skills(parsed, text_data(), 5)
+        self.assertTrue(report["applied"])
+        row = text_rows(parsed)["テスト所持"]
+        self.assertEqual((row["csv_hint_level"], row["hint_level"]), (1, 3))
+        # 必要 SP はテキストの Lv（1）で数えて総SP と照らした値のまま
+        self.assertEqual(row["required_sp"], 120)
+        self.assertIn("必要 SP はテキストの Lv で数えて総SP と照らした値のまま", row["name_note"])
+        text = uma_checker_csv.render_markdown(parsed, uma_checker_csv.acquired_skills(parsed), "取得にしたスキル")
+        self.assertIn("サイトのテキストの Lv で数えて総SP と照らした値のまま", text)
+        self.assertIn("| テスト所持 | 1 → 3 |", text)
+
+
+class TextMainTest(unittest.TestCase):
+    """コマンドの入口の --text。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.paths = {}
+        for name, body in (("full.txt", FULL_TEXT), ("factor.txt", FACTOR_TEXT), ("premise.json", json.dumps(PREMISE, ensure_ascii=False)),
+                           ("plan.csv", SAMPLE)):
+            path = os.path.join(self.root, name)
+            with io.open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(body)
+            self.paths[name] = path
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_main(self, args, with_data=True):
+        out, err = io.StringIO(), io.StringIO()
+        patcher = mock.patch.object(uma_data, "load_converted", return_value=text_data()) if with_data else contextlib.nullcontext()
+        with patcher, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = uma_checker_csv.main(args, root=self.root)
+        return code, out.getvalue(), err.getvalue()
+
+    def text_args(self):
+        return ["--text", self.paths["full.txt"], "--factor-text", self.paths["factor.txt"], "--premise", self.paths["premise.json"]]
+
+    def test_markdown(self):
+        code, out, err = self.run_main(self.text_args())
+        self.assertEqual(code, 0, err)
+        self.assertIn("## サイトの総SP との照合", out)
+        self.assertIn("- 総SP: 数えた和 830 ＝ サイト 830", out)
+        self.assertIn("| ○ | テスト直線 | 600021 | 2 | 119 | テストカード [甲] |", out)
+        self.assertIn("必要 SP（数えた値）", out)
+        self.assertIn("## 前提（前提の JSON）", out)
+        self.assertIn("| 回り | 右回り |", out)
+
+    def test_json(self):
+        code, out, err = self.run_main(self.text_args() + ["--json", "--inherit", "テスト継承ア:3"])
+        self.assertEqual(code, 0, err)
+        result = json.loads(out)
+        self.assertEqual(result["input_kind"], "text")
+        self.assertEqual(result["text_check"]["computed_total_sp"], 830)
+        self.assertEqual(result["summary"]["computed_total_sp"], 830)
+        self.assertEqual(result["gold_choices"], [])
+        self.assertEqual(result["inherit_uniques"][0]["required_sp"], 120)
+        rows = dict((s["name"], s) for s in result["skills"])
+        self.assertEqual(rows["テスト右回り◎"]["mark"], "factor")
+        self.assertEqual(rows["テスト右回り◎"]["umasim_id"], "600001")
+
+    def test_option_combinations_stop(self):
+        code, _out, err = self.run_main([self.paths["plan.csv"]] + self.text_args())
+        self.assertEqual(code, 1)
+        self.assertIn("同時に使えません", err)
+        code, _out, err = self.run_main(self.text_args() + ["--alt", self.paths["plan.csv"]])
+        self.assertEqual(code, 1)
+        self.assertIn("--alt", err)
+        code, _out, err = self.run_main([self.paths["plan.csv"], "--premise", self.paths["premise.json"]])
+        self.assertEqual(code, 1)
+        self.assertIn("--text と一緒に使う", err)
+        code, _out, err = self.run_main(["--text", self.paths["full.txt"], "--factor-text", self.paths["factor.txt"]])
+        self.assertEqual(code, 1)
+        self.assertIn("--premise", err)
+        code, _out, err = self.run_main([])
+        self.assertEqual(code, 1)
+
+    def test_without_data_stops(self):
+        code, out, err = self.run_main(self.text_args(), with_data=False)
+        self.assertEqual(code, 1)
+        self.assertIn("uma-data", err)
+        self.assertEqual(out, "")
+
+
+# umasim のデータに無いスキル（デバフなど）。見本の「テスト単独」（切れ者 Lv5 で 35）を、データに無い名前に替える
+UNKNOWN = uma_checker_csv.UNKNOWN_SKILL_NOTE
+FULL_DEBUFF = FULL_TEXT.replace("テスト単独（Lv 5）", "テストデバフ（Lv 5）")
+FACTOR_DEBUFF = FACTOR_TEXT.replace("テスト単独（Lv 5）", "テストデバフ（Lv 5）")
+# データに無いスキルを2つ（テスト単独 35 → テストデバフ、テスト直線 119 → テスト焦り）
+FULL_TWO = FULL_DEBUFF.replace("テスト直線（Lv 2）", "テスト焦り（Lv 2）")
+
+
+class UnknownSkillTest(unittest.TestCase):
+    """umasim のデータに無いスキルを、--sp の値か総SP との差で数えること。"""
+
+    def test_single_unknown_is_decided_from_total(self):
+        parsed = text_parsed_sp(full=FULL_DEBUFF, factor=FACTOR_DEBUFF)
+        row = text_rows(parsed)["テストデバフ"]
+        self.assertEqual((row["required_sp"], row["id"], row["umasim_id"], row["sp_from"]), (35, "", None, "diff"))
+        self.assertTrue(row["factor_mark"])
+        self.assertIn("総SP との差から決めた", row["name_note"])
+        self.assertIn(UNKNOWN, row["name_note"])
+        check = parsed["text_check"]
+        self.assertEqual(check["computed_total_sp"], 830)
+        self.assertEqual(check["unknown_skills"], [{"name": "テストデバフ", "hint_level": 5, "sp": 35, "from": "diff"}])
+        # 因子要件の Lv5 の和では照らすが、Lv3 の値は分からないので照らさない
+        self.assertEqual([c["label"] for c in check["checks"]],
+                         ["総SP", "因子要件SP（ヒントLv5）", "育成ウマ娘・サポカ・シナリオから取得するスキルのSP合計"])
+        self.assertTrue(any("ヒントLv3" in t for t in check["skipped_checks"]))
+        text = uma_checker_csv.render_text_check_markdown(check)
+        self.assertIn("- 総SP との差から決めた必要 SP: テストデバフ（Lv5）35（%s）" % UNKNOWN, text)
+
+    def test_single_unknown_without_factor_text(self):
+        row = text_rows(text_parsed_sp(full=FULL_DEBUFF, factor=None, inherit_sp=240))["テストデバフ"]
+        self.assertEqual(row["required_sp"], 35)
+
+    def test_two_unknowns_stop_with_names(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed_sp(full=FULL_TWO, factor=FACTOR_DEBUFF)
+        message = str(cm.exception)
+        for text in ("テストデバフ", "テスト焦り", "--sp 名前:値", UNKNOWN):
+            self.assertIn(text, message)
+
+    def test_manual_sp_for_each_unknown(self):
+        parsed = text_parsed_sp(full=FULL_TWO, factor=FACTOR_DEBUFF, sp=["テストデバフ:35", "テスト焦り：119"])
+        rows = text_rows(parsed)
+        self.assertEqual((rows["テスト焦り"]["required_sp"], rows["テスト焦り"]["id"], rows["テスト焦り"]["sp_from"]), (119, "", "manual"))
+        self.assertIn("画面の値を手で入れた", rows["テスト焦り"]["name_note"])
+        self.assertIn(UNKNOWN, rows["テスト焦り"]["name_note"])
+        self.assertEqual(parsed["text_check"]["computed_total_sp"], 830)
+        # 手で入れた値も照合の和に入るので、違えば止まる
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed_sp(full=FULL_TWO, factor=FACTOR_DEBUFF, sp=["テストデバフ:35", "テスト焦り:120"])
+        self.assertIn("差 +1", str(cm.exception))
+        self.assertIn("手で入れた", str(cm.exception))
+
+    def test_manual_sp_and_one_left_is_decided_from_total(self):
+        row = text_rows(text_parsed_sp(full=FULL_TWO, factor=FACTOR_DEBUFF, sp=["テスト焦り:119"]))["テストデバフ"]
+        self.assertEqual((row["required_sp"], row["sp_from"]), (35, "diff"))
+
+    def test_strange_difference_stops(self):
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed_sp(full=FULL_DEBUFF.replace("総SP: 830pt", "総SP: 790pt"), factor=None, inherit_sp=240)
+        self.assertIn("= -5", str(cm.exception))
+        self.assertIn(UNKNOWN, str(cm.exception))
+
+    def test_difference_against_breakdown_must_agree(self):
+        factor = FACTOR_DEBUFF.replace("因子要件SP（ヒントLv5）: 135pt", "因子要件SP（ヒントLv5）: 136pt")
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed_sp(full=FULL_DEBUFF, factor=factor)
+        self.assertIn("総SP との差は 35、因子要件SP（ヒントLv5） との差は 36", str(cm.exception))
+
+    def test_difference_needs_knowledge(self):
+        premise = dict(PREMISE)
+        del premise["knowledge"]
+        with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+            text_parsed_sp(full=FULL_DEBUFF, factor=FACTOR_DEBUFF, premise=premise)
+        self.assertIn("切れ者／勉強家が要ります", str(cm.exception))
+        # --sp で渡せば knowledge は総SP から決まる
+        parsed = text_parsed_sp(full=FULL_DEBUFF, factor=FACTOR_DEBUFF, premise=premise, sp=["テストデバフ:35"])
+        self.assertEqual(parsed["text_check"]["knowledge_from"], "総SP から決めた")
+
+    def test_sp_option_errors(self):
+        for sp, words in ((["テストデバフ"], "名前:値"), (["テストデバフ:0"], "1 以上"), (["テストデバフ:35", "テストデバフ:36"], "2回"),
+                          (["無い名前:35"], "取得スキル全てにありません"), (["テスト金:108"], "スクリプトが数えます")):
+            with self.assertRaises(uma_checker_csv.CheckerCsvError) as cm:
+                text_parsed_sp(full=FULL_DEBUFF, factor=FACTOR_DEBUFF, sp=sp)
+            self.assertIn(words, str(cm.exception))
+
+    def test_sp_resolves_ambiguous_name(self):
+        full = FULL_TEXT.replace("テスト単独（Lv 5）", "テスト同名（Lv 5）")
+        row = text_rows(text_parsed_sp(full=full, factor=None, inherit_sp=240, sp=["テスト同名:35"]))["テスト同名"]
+        self.assertEqual((row["required_sp"], row["sp_from"]), (35, "manual"))
+
+
+class UnknownSkillMainTest(TextMainTest):
+    """コマンドの入口の --sp。"""
+
+    def setUp(self):
+        super().setUp()
+        for name, body in (("full.txt", FULL_TWO), ("factor.txt", FACTOR_DEBUFF)):
+            with io.open(self.paths[name], "w", encoding="utf-8", newline="") as f:
+                f.write(body)
+
+    def test_markdown(self):
+        code, out, err = self.run_main(self.text_args() + ["--sp", "テストデバフ:35", "--sp", "テスト焦り:119"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("- 手で入れた必要 SP（--sp）: テスト焦り（Lv2）119", out)
+        self.assertIn("| ○ | テスト焦り |  | 2 | 119 |", out)
+
+    def test_json(self):
+        code, out, err = self.run_main(self.text_args() + ["--json", "--sp", "テスト焦り:119"])
+        self.assertEqual(code, 0, err)
+        result = json.loads(out)
+        self.assertEqual([(u["name"], u["from"]) for u in result["text_check"]["unknown_skills"]],
+                         [("テスト焦り", "manual"), ("テストデバフ", "diff")])
+
+    def test_option_combinations_stop(self):
+        code, _out, err = self.run_main([self.paths["plan.csv"], "--sp", "テスト焦り:119"])
+        self.assertEqual(code, 1)
+        self.assertIn("--sp は --text と一緒に使う", err)
+
+    def test_without_data_stops(self):
+        code, _out, err = self.run_main(self.text_args() + ["--sp", "テスト焦り:119"], with_data=False)
+        self.assertEqual(code, 1)
+        self.assertIn("uma-data", err)
+
+
+def _real_data():
+    try:
+        return uma_data.load_converted(uma_data.default_root())
+    except uma_data.DataError:
+        return None
+
+
+class RealDataRequiredSpTest(unittest.TestCase):
+    """手元に umasim のデータがあるときだけ: 2026-12-22 にサイトが出した必要 SP（切れ者）の数行と合うこと。"""
+
+    def setUp(self):
+        self.data = _real_data()
+        if self.data is None:
+            self.skipTest("umasim のデータが無い（python scripts/uma_data.py fetch → convert で取ると走る）")
+
+    def test_site_values(self):
+        skills = self.data["skills"]
+        index = uma_checker_csv._group_index(skills)
+        cases = [("唯一無二", 3, 108), ("パラダイムシフト", 3, 114), ("ハヤテ一文字", 2, 119), ("全身全霊", 1, 136),
+                 ("右回り◎", 5, 100), ("コーナー巧者○", 5, 90), ("末脚", 3, 102), ("一匹狼", 5, 35)]
+        for name, lv, expected in cases:
+            skill, why = uma_checker_csv.find_by_name(skills, name)
+            if skill is None:
+                self.skipTest("データに %s が無い（%s）" % (name, why))
+            self.assertEqual(uma_checker_csv.required_sp(skill, index, lv, "kiremono"), expected, name)
+
+
 if __name__ == "__main__":
     unittest.main()

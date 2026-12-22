@@ -31,13 +31,21 @@
       スキル欄の金は、その直接の下位の白（umasim の同じ group で id がいちばん小さい白。◎ があれば ◎）として数える
       （金のヒントで下位の白も取れるため。重みは gold_lower_weight、既定 1）。金と下位を両方持つカードでは1回だけ数える。
       チャンミ・LoH（因子化要件）でも技能試験（全スキルの点の CSV。前提の編成で取れる行は外してある）でも同じ式。
-      これは足し算で、デッキ（deck_csv）が無いときだけ使う。デッキがあれば入れ替えの比較（swap_cards）:
+      これは足し算で、デッキ（deck_csv か deck_text）が無いときだけ使う。デッキがあれば入れ替えの比較（swap_cards）:
         差 = 得る分 − 失う分（デッキの1枚を外して候補を入れたとき。候補ごとに差がいちばん大きい外し方）
         得る分 = Σ_{要件 s: 候補のスキル欄にあり、今のデッキ（育成ウマ娘・シナリオを含む）では取れない} P_miss(s) × 点数(s)
         失う分 = Σ_{s: 外すカードがデッキの中で唯一の出どころ（uma-checker の CSV の出どころ）で、候補でも取れない} P_miss(s) × 点数(s)
           点数は組のスキルの点数（入力の deck_skill_scores）＞ 要件の点数。点数の無いスキルは 0 として数え、名前を残す。
       育成ウマ娘と同じキャラのサポカは本育成のデッキに入れられないので、どちらの形でも候補から外す。
       入れ替えの相手は、既定で候補と同じタイプのカードだけ（swap_same_type）。固定のカード（駿大祭の吾妻・入力の deck_fixed）は外さない。
+    - デッキの入力（段階0 の uma-checker）:
+        deck_csv: 2026-12-22 以前の uma-checker の「CSV保存」のファイルのパス。
+        deck_text: 今の uma-checker のテキストのコピー。{"text": 取得スキル全てのパス, "factor_text": 因子要件のみのパス（省略可）,
+          "premise": 前提.json のパス, "sp": {"名前": 値}（省略可。umasim のデータに無いスキルの画面の pt）,
+          "inherit_sp": N（省略可。因子要件のみが無いときの継承固有の仮の行の SP の和）}。
+          scripts/uma_checker_csv.py の --text・--factor-text・--premise・--sp・--inherit-sp と同じで、必要 SP を数えて総SP と照らす
+          （合わなければ止める）。サポカ・育成ウマ娘・シナリオ・出どころは CSV と同じように使う。
+        パスはどちらもリポジトリの直下からの相対パスでよい。deck_csv と deck_text は同時に使えない。
       サポカのトレーニングの効果・ヒント Lv の変化・取るのに要る SP・凸やヒントの出やすさは数えない。
     - レンタルの差分 = Σ_s 点数(s) × (P_miss(今の組) − P_miss(その個体を入れた組))
     - 因子周回の使えそうなサポカ（farm）: 周回で取ったスキルは、その系統の白因子（○の名前）として親に付く見込みがある。
@@ -710,15 +718,15 @@ def is_trainee_card(card, trainee_chara):
     return _norm(trainee_chara) in names
 
 
-def resolve_trainee_chara(config, settings, charas):
-    """育成ウマ娘のキャラ名と、どこから読んだか。入力の trainee ＞ uma-checker の CSV の character の行。
+def resolve_trainee_chara(config, settings, charas, deck_label="uma-checker の CSV の育成ウマ娘"):
+    """育成ウマ娘のキャラ名と、どこから読んだか。入力の trainee ＞ uma-checker の CSV（またはテキストの前提の JSON）の character の行。
     umasim の育成ウマ娘のデータ（衣装の ID・名前）で引ければその chara_name、引けなければ名前の [..] を外したもの。"""
     candidates = []
     if config.get("trainee"):
         candidates.append((str(config["trainee"]), "", "入力の trainee"))
     ch = (settings or {}).get("character")
     if ch and (ch.get("value") or ch.get("name")):
-        candidates.append((ch.get("name") or "", ch.get("value") or "", "uma-checker の CSV の育成ウマ娘"))
+        candidates.append((ch.get("name") or "", ch.get("value") or "", deck_label))
     for name, outfit_id, src in candidates:
         for o in charas or []:
             if (outfit_id and str(o["id"]) == str(outfit_id)) or (name and _norm(o["name"]) == _norm(name)):
@@ -739,7 +747,8 @@ def build_deck(parsed, cards):
 
     出どころの文字は「<キャラ> [<サポカの名前>]」がサポカ（2026-12-19 の実物の CSV）。デッキのサポカ（support の行）と
     キャラ名か umasim のサポカの正式名で突き合わせる。どのサポカにも当たらない出どころ（育成ウマ娘・シナリオなど）は
-    「それ以外」として、サポカを外しても失わないものとして扱う。"""
+    「それ以外」として、サポカを外しても失わないものとして扱う。
+    テキスト（deck_text）は出どころが最初の1つしか分からないので、デッキのサポカのヒントのスキル欄（umasim のデータ）で補う。"""
     by_id = {str(c["id"]): c for c in cards or []}
     supports = []
     for s in parsed["supports"]:
@@ -758,6 +767,9 @@ def build_deck(parsed, cards):
                     hits.append((i, full))
             elif _norm(src) in sup["full_names"]:
                 hits.append((i, _norm(src)))
+            elif _norm(src) and _norm(src) == _norm(chara_key(sup["csv_name"])):
+                # テキスト（deck_text）で、前提のサポカの名前に [称号] が無いときは、出どころがキャラ名だけになる
+                hits.append((i, sup["name"]))
         return hits
 
     providers, unmatched = {}, set()
@@ -787,6 +799,16 @@ def build_deck(parsed, cards):
                     sup["card"] = found[0]
         sup["type"] = sup["card"]["type"] if sup["card"] else None
         sup["chara"] = card_chara(sup["card"]) if sup["card"] else _norm(chara_key(sup["csv_name"]))
+    if parsed.get("input_kind") == "text":
+        # テキストではスキルが1つの節にしか出ず、出どころが最初の1つしか分からない。デッキのほかのサポカのヒントのスキル欄
+        # （umasim のデータ）にもあれば、そのサポカも出どころに足す（1枚外しても失わないと数えるため）
+        for i, sup in enumerate(supports):
+            if sup["card"] is None:
+                continue
+            for hint in card_level(sup["card"], None)["hint_skills"]:
+                p = providers.get(skill_key(hint))
+                if p is not None:
+                    p["cards"].add(i)
     sc = parsed.get("settings", {}).get("scenario") or {}
     return {"supports": supports, "providers": providers, "unmatched_sources": sorted(unmatched),
             "scenario": _norm(sc.get("name") or sc.get("value") or "")}
@@ -1283,6 +1305,30 @@ def pair_text(parent_a, cand):
 # 入出力の下回り
 # ---------------------------------------------------------------------------
 
+# 入力の deck_text に書けるキー（text と premise は必須）
+DECK_TEXT_KEYS = ("text", "factor_text", "premise", "sp", "inherit_sp")
+
+
+def load_deck_text(spec, root, cards=None, skills=None, charas=None):
+    """入力の deck_text（uma-checker の「取得スキル全て」「因子要件のみ」のコピーと前提の JSON）を、uma_checker_csv.load_text で
+    読む。返す形は deck_csv の uma_checker_csv.load と同じ（settings・supports・skills）。パスは deck_csv と同じく resolve する。
+    skills が渡されていれば（計算の中で読んだ umasim のデータ）、それを使う。無ければ uma_checker_csv が root から読む。"""
+    if not isinstance(spec, dict) or not spec.get("text") or not spec.get("premise"):
+        raise PlanError("deck_text は {\"text\": 取得スキル全てのパス, \"premise\": 前提.json のパス} の形にしてください"
+                        "（省けるもの: factor_text・sp・inherit_sp）。")
+    unknown = [k for k in spec if k not in DECK_TEXT_KEYS]
+    if unknown:
+        raise PlanError("deck_text に知らないキーがあります（%s）。書けるキー: %s" % ("、".join(unknown), "、".join(DECK_TEXT_KEYS)))
+    if spec.get("sp") is not None and not isinstance(spec["sp"], dict):
+        raise PlanError("deck_text の sp は {\"名前\": 値} の形にしてください（サイトの画面のカードの pt）。")
+    data = None
+    if skills is not None:
+        data = {"meta": {}, "skills": skills, "cards": cards or [], "charas": charas or []}
+    return uma_checker_csv.load_text(
+        resolve(root, spec["text"]), resolve(root, spec["factor_text"]) if spec.get("factor_text") else None,
+        resolve(root, spec["premise"]), root, inherit_sp=spec.get("inherit_sp"), sp_args=spec.get("sp"), data=data)
+
+
 def resolve(root, path):
     """リポジトリの直下からの相対パスを絶対パスにする。"""
     return path if os.path.isabs(path) else os.path.join(root, path)
@@ -1450,18 +1496,26 @@ def prepare(config, root, cards=None, skills=None, charas=None):
     deck_ids = set()
     deck = None
     settings = {}
-    if config.get("deck_csv"):
-        parsed = uma_checker_csv.load(resolve(root, config["deck_csv"]), root)
+    deck_label = "uma-checker の CSV の育成ウマ娘"
+    if config.get("deck_csv") and config.get("deck_text"):
+        raise PlanError("deck_csv と deck_text は同時に使えません。今の uma-checker のテキストなら deck_text だけにしてください。")
+    if config.get("deck_csv") or config.get("deck_text"):
+        if config.get("deck_text"):
+            parsed = load_deck_text(config["deck_text"], root, cards, skills, charas)
+            deck_label = "uma-checker のテキストの前提の育成ウマ娘"
+        else:
+            parsed = uma_checker_csv.load(resolve(root, config["deck_csv"]), root)
         deck_keys = set(skill_key(s["name"]) for s in uma_checker_csv.deck_skills(parsed))
         deck_ids = set(str(s["card_id"]) for s in parsed["supports"] if s["card_id"])
         deck = build_deck(parsed, cards)
         settings = parsed["settings"]
         left = apply_deck_fixed(deck, config.get("deck_fixed"))
         if left:
-            raise PlanError("deck_fixed の「%s」がデッキ（deck_csv）のサポカに見つかりません。サポカの ID・正式名・キャラ名のどれかで"
-                            "書いてください（デッキのサポカ: %s）。" % ("」「".join(left), "・".join(s["name"] for s in deck["supports"])))
+            raise PlanError("deck_fixed の「%s」がデッキ（%s）のサポカに見つかりません。サポカの ID・正式名・キャラ名のどれかで"
+                            "書いてください（デッキのサポカ: %s）。" % ("」「".join(left), "deck_text" if config.get("deck_text") else "deck_csv",
+                                                              "・".join(s["name"] for s in deck["supports"])))
     # 育成ウマ娘のキャラ（同じキャラのサポカは本育成のデッキに入れられない）
-    trainee_chara, trainee_from = resolve_trainee_chara(config, settings, charas)
+    trainee_chara, trainee_from = resolve_trainee_chara(config, settings, charas, deck_label)
     # 入れ替えの比較で、外すサポカから失う組のスキルの点数（入力の deck_skill_scores。列 スキル,点数）
     deck_scores = {}
     if config.get("deck_skill_scores"):
@@ -1673,7 +1727,7 @@ def calc_scenario(config, prep, root):
 
 
 def card_suggestions(config, prep, table, owned, slots, sc):
-    """本育成のサポカ提案。デッキ（deck_csv）があれば入れ替えの比較（swap_cards）、無ければ足し算（suggest_cards）。
+    """本育成のサポカ提案。デッキ（deck_csv か deck_text）があれば入れ替えの比較（swap_cards）、無ければ足し算（suggest_cards）。
     戻り値は (候補の一覧, 比べ方の情報)。"""
     trainee = prep.get("trainee_chara")
     card_types = config.get("card_types")
@@ -1686,7 +1740,7 @@ def card_suggestions(config, prep, table, owned, slots, sc):
     deck = prep.get("deck")
     if not deck:
         if config.get("deck_skill_scores") or config.get("deck_fixed"):
-            info["notes"].append("deck_csv が無いので、deck_skill_scores・deck_fixed は使っていない")
+            info["notes"].append("deck_csv・deck_text が無いので、deck_skill_scores・deck_fixed は使っていない")
         return suggest_cards(prep["cards"], prep["card_reqs"], table, owned, prep["deck_ids"], prep["lower_map"],
                              weight, card_types, trainee), info
     evo_keys = prep.get("evo_keys") or set()
@@ -1873,7 +1927,7 @@ def _cards_markdown(sres, config, top):
         common.append("候補のタイプ: %s だけ" % "・".join(config["card_types"]))
     if info["mode"] == "swap":
         out += ["### おすすめのサポカ（本育成のデッキとの入れ替えの比較。上位 %d）" % top, "",
-                "- デッキ（deck_csv）のサポカを1枚外して候補を入れたときの **差 = 得る分 − 失う分** を、候補ごとに差がいちばん大きい外し方で並べた（差の順）。",
+                "- デッキ（deck_csv か deck_text）のサポカを1枚外して候補を入れたときの **差 = 得る分 − 失う分** を、候補ごとに差がいちばん大きい外し方で並べた（差の順）。",
                 "- 得る分 = 候補のスキル欄にあり、今のデッキ（育成ウマ娘・シナリオを含む）では取れない要件のスキルの Σ 継承できない確率 × 点数"
                 "（金は下位の白として数える。「金名→下位」の形で表示）。",
                 "- 失う分 = 外すカードがデッキの中で唯一の出どころだったスキル（uma-checker の CSV の出どころの列。育成ウマ娘・シナリオ・"
@@ -1915,7 +1969,7 @@ def _cards_markdown(sres, config, top):
         return out
     out += ["### おすすめのサポカ（足し算。上位 %d。この組で埋まらないぶんを補う）" % top, "",
             "- **入れ替えの比較ではない（デッキが無い）。** 点数 = Σ 継承できない確率 × 点数を足しただけで、デッキから外すカードで"
-            "取れなくなるスキルを引いていない。デッキ（deck_csv）を渡すと入れ替えの比較になる。"]
+            "取れなくなるスキルを引いていない。デッキ（deck_csv か deck_text）を渡すと入れ替えの比較になる。"]
     out += ["- " + t for t in common]
     out.append("")
     rows = []
