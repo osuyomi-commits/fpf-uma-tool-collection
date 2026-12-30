@@ -51,7 +51,7 @@
     - 因子周回の使えそうなサポカ（farm）: 周回で取ったスキルは、その系統の白因子（○の名前）として親に付く見込みがある。
         系統の値 = 点数(○) × P_miss(今の組・○) × 白因子が付く確率
         白因子が付く確率 = 基礎率 × 1.1^(周回の親と祖6人のうち、その因子を持つ人数)（1 で止める）
-        基礎率: その周回で取れるいちばん上の形で決まる。○（白）20%・◎ 25%（○を持っていないと取れない）・金 40%。
+        基礎率: その周回で取れるいちばん上の形で決まる。○（白）20%・◎ 25%（○のヒントがあれば◎まで取れる。○が無いと取れない）・金 40%。
       金は、ヒントがあれば取れるとみなす（下位のヒントが要るかは未確認）。
       元の umasim のサポカのデータには金スキルが無い（連続イベントの金など）ので、サポカの金は本人が card_extra_skills で渡す。
       デッキ（6枚の組）は作らない。サポカは1枚ずつ、そのカードだけで取れる系統の値の合計（1枚ずつの値）を出し、
@@ -1086,6 +1086,8 @@ def farm_plan(cards, charas, reqs, table, owned, lineage, opts, ancestors=None):
     ancestors: 周回の親と祖6人で、その因子を持つ人数（ancestor_counts）。無ければ 0 人。"""
     req_by_key = {r["key"]: r for r in reqs}
     ancestors = ancestors or {}
+    # ◎ のある系統（○のキー → ◎ のスキル名）。サポカのヒントは ○ の名前で載り、○ を取れば ◎ も取れるので、○ のヒントだけで ◎ まで取れると数える
+    double = {skill_key(base): name for name, (base, form) in lineage.items() if form == "◎"}
     top_cards = int(opts.get("top_cards", FARM_TOP_CARDS))
     top = int(opts.get("top", 10))
     types = opts.get("card_types")
@@ -1102,10 +1104,10 @@ def farm_plan(cards, charas, reqs, table, owned, lineage, opts, ancestors=None):
         return out
 
     def rate_of(bkey, forms):
-        """その系統で取れるいちばん上の形の基礎率 × 1.1^人数。◎は○も取れるときだけ。"""
+        """その系統で取れるいちばん上の形の基礎率 × 1.1^人数。◎は○が取れるときだけ（◎のある系統なら、○のヒントだけで◎まで取れる）。"""
         if "金" in forms:
             form = "金"
-        elif "◎" in forms and "白" in forms:
+        elif "白" in forms and ("◎" in forms or bkey in double):
             form = "◎"
         elif "白" in forms:
             form = "白"
@@ -1125,7 +1127,7 @@ def farm_plan(cards, charas, reqs, table, owned, lineage, opts, ancestors=None):
         for bkey, forms in all_forms.items():
             v, rate, form = value_of(bkey, forms)
             if v > 1e-12:
-                via = forms.get(form, "")
+                via = forms.get(form) or (double.get(bkey, "") if form == "◎" else "")
                 new.append({"key": bkey, "skill": req_by_key[bkey]["skill"], "via": "" if form == "白" else via,
                             "form": form, "rate": rate, "value": v})
                 total += v

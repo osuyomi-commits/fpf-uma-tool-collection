@@ -67,6 +67,15 @@ class SelectTest(unittest.TestCase):
         self.assertIn("決まり", must["must_reason"])
         self.assertEqual(r["forced"], ["危険回避"])
 
+    def test_fixed_names_are_only_for_nige(self):
+        rows = [cand("高", 100, 0.5), cand("アオハル点火・賢", 90, 0.04)]
+        for style, expected in (("逃げ", ["アオハル点火・賢", "高"]), ("先行", ["高"]), ("追込", ["高"]), (None, ["アオハル点火・賢", "高"])):
+            r = skill_loop.select(skill_loop.limit_forced_to_nige(build(rows), style), 1000)
+            self.assertEqual(sorted(names(r)), expected, style)
+        # 本人が「入れる」にした行は、逃げでなくても残す
+        r = skill_loop.select(skill_loop.limit_forced_to_nige(build([cand("危険回避", 90, -0.01, 入れる=1)]), "先行"), 1000)
+        self.assertEqual(names(r), ["危険回避"])
+
     def test_all_four_fixed_names_are_forced(self):
         rows = [cand(n, 10, 0.0) for n in skill_loop.FORCED_NAMES]
         r = skill_loop.select(build(rows), 100)

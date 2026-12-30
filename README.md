@@ -36,14 +36,14 @@
 | ウマ娘設計図 | 継承の設計図（Claude は使わない） | [u-ma-design.md](docs/tools/u-ma-design.md) |
 | しらす丼+α さんのスキルシミュレーター | スキルが稼ぐバ身差（スキルの強さ） | [shirasudon-skill-sim.md](docs/tools/shirasudon-skill-sim.md) |
 | uma-checker（スキルPt計算｜因子要件チェッカー） | デッキで取れるスキルと必要 Pt、因子要件を自分の手で出す（Claude はアクセスしない。コピーして貼ったテキストは読む） | [uma-checker.md](docs/tools/uma-checker.md) |
-| 見る用さんのシート | 技能試験や評価点のために取るスキルを決める、相性値 | [miru-sheets.md](docs/tools/miru-sheets.md) |
+| 見る用さんのシート | 技能試験や評価点のために取るスキルを決める、相性値、技能試験の親の比較 | [miru-sheets.md](docs/tools/miru-sheets.md) |
 | へろへろさんの因子要件まとめシート | 因子化要件、SP の試算、継承確率 | [herohero-factor-req.md](docs/tools/herohero-factor-req.md) |
 | へろへろさんの因子情報抽出システム | 因子のスクショを文字にする | [herohero-factor-ocr.md](docs/tools/herohero-factor-ocr.md) |
 | しなちくさんのウマ娘スキルツールズ | 取るスキルの構成（補助。Claude は使わない） | [shinachiku-skill-tools.md](docs/tools/shinachiku-skill-tools.md) |
 | umasim のデータ | スキル・キャラ・サポカのデータ（各自が取ってくる） | [umasim-data.md](docs/tools/umasim-data.md) |
 | umaishow の相性の表 | キャラどうしの相性、親の組の6枠の相性値（G1 の勝ち鞍の加算込み）、継承固有の候補に添える相性値と祖の継承率の見込み（各自が取ってくる） | [umaishow.md](docs/tools/umaishow.md) |
 | れがさんのレースシステムのまとめ資料 | レースの仕組みの基礎知識 | [race-system-pdf.md](docs/tools/race-system-pdf.md) |
-| umasim の計算の道具（試作） | 発動しうる全スキルの強さを測る、発動する位置と位置ごとの強さを出す、想定の個体に持たせる緑スキルの案を出す、スタミナが足りないときの遅れを分布のグラフで出す（`engine/umasim` の MCP。別のリポジトリから取ってくる） | [umasim-mcp.md](docs/tools/umasim-mcp.md) |
+| umasim の計算の道具（試作） | 発動しうる全スキルの強さを測る、発動する位置と位置ごとの強さを出す、測る候補にする緑スキルの案を出す、スタミナが足りないときの遅れを分布のグラフで出す（`engine/umasim` の MCP。別のリポジトリから取ってくる） | [umasim-mcp.md](docs/tools/umasim-mcp.md) |
 | UMACAPTURE（検証中） | 録画から因子を読んで CSV にする | [umacapture.md](docs/tools/umacapture.md) |
 
 - 取るスキルと必要 SP を出す道具は、チャンミ・LoH が uma-checker（段階0・2・3）、技能試験が見る用さんのシートです。前に使っていた切れ者計算機の記事（[kiremono-calc.md](docs/tools/kiremono-calc.md)）は残してありますが、流れでは使っていません。

@@ -762,9 +762,9 @@ class FarmPlanTest(unittest.TestCase):
         result = self._run({"top": 10})
         farm = result["scenarios"][0]["farm"]
         # 親なしなので値 = 点数 × 因子が付く確率。1枚ずつの値:
-        #   A: 末脚 100×20% ＋ 直線 30×20% ＝ 26、C: 金で末脚の系統 100×40% ＝ 40、B: 末脚 20 ＋ 新スキル 50×20% ＝ 30。D は点数の付く系統なし
+        #   A: 末脚 100×20% ＋ 直線（◎のある系統）30×25% ＝ 27.5、C: 金で末脚の系統 100×40% ＝ 40、B: 末脚 20 ＋ 新スキル 50×20% ＝ 30。D は点数の付く系統なし
         self.assertEqual([e["name"] for e in farm["cards"]], ["[試験服]周回C", "[試験服]周回B", "[試験服]周回A"])
-        self.assertEqual([round(e["value"], 9) for e in farm["cards"]], [40, 30, 26])
+        self.assertEqual([round(e["value"], 9) for e in farm["cards"]], [40, 30, 27.5])
         self.assertEqual(farm["cards"][0]["new"][0]["via"], "テスト金")
         self.assertNotIn("picks", farm)
 
@@ -806,7 +806,7 @@ class FarmPlanTest(unittest.TestCase):
         result = self._run({"parents": ["my.csv:me-1"]}, inventory=True)
         farm = result["scenarios"][0]["farm"]
         a = [e for e in farm["cards"] if e["name"] == "[試験服]周回A"][0]
-        self.assertAlmostEqual(a["value"], (100 * 0.2 + 30 * 0.2) * 1.1)
+        self.assertAlmostEqual(a["value"], (100 * 0.2 + 30 * 0.25) * 1.1)
         self.assertTrue(farm["ancestors_used"])
 
     def test_markdown_is_top_cards_table_without_id(self):
@@ -865,7 +865,7 @@ class FarmFirstTest(unittest.TestCase):
         result = self._run({})
         self.assertEqual(len(result["scenarios"]), 1)
         farm = result["scenarios"][0]["farm"]
-        self.assertEqual([round(e["value"], 9) for e in farm["cards"]], [40, 30, 26])
+        self.assertEqual([round(e["value"], 9) for e in farm["cards"]], [40, 30, 27.5])
         self.assertEqual(result["scenarios"][0]["cards"], [])
         text = factor_plan.render_farm_markdown(result)
         self.assertIn("親の組を決める前の案", text)
@@ -880,7 +880,7 @@ class FarmFirstTest(unittest.TestCase):
         # me-1 は本人 直線★2・祖1 末脚★1。継承できる分だけ、末脚・直線を取れるカードの値が下がる
         miss_line = (1 - 0.06 * 1.1) ** 2
         miss_kick = (1 - 0.03 * 1.1) ** 2
-        self.assertAlmostEqual(after["[試験服]周回A"], 100 * 0.2 * miss_kick + 30 * 0.2 * miss_line)
+        self.assertAlmostEqual(after["[試験服]周回A"], 100 * 0.2 * miss_kick + 30 * 0.25 * miss_line)
         self.assertLess(after["[試験服]周回C"], before["[試験服]周回C"])
         text = factor_plan.render_farm_markdown(result)
         self.assertIn("1人目の親", text)

@@ -37,7 +37,7 @@
 
 取り方（SKILL.md の段階2の 3〜4 と同じ）:
     1. 「入れる」を先に入れて、予算から引く。危険回避・ポジションセンス・アオハル点火・賢・アオハル燃焼・賢は、
-       候補にあれば必ず「入れる」（決まり）。おひとり様◎・○・勝負師・ラッキーセブン・スーパーラッキーセブン・やまっけは、
+       逃げのときだけ、候補にあれば必ず「入れる」（決まり）。ほかの脚質（--style か --base-request の脚質）では取らない。おひとり様◎・○・勝負師・ラッキーセブン・スーパーラッキーセブン・やまっけは、
        測った点数があっても 0 として扱い、取らない（使わない決まり。docs/assumed-status.md の 3）。
     2. 残りを点数の高い順に見て、残りの予算に入るものを取る（入らないものは飛ばす）。点数 0 以下・未計測は取らない。
     3. 1 つの系統からは 1 つだけ。継承固有は「入れる」と合わせて 6 個まで（うち継承進化固有は 2 個まで。同じ名前の継承固有と
@@ -68,8 +68,10 @@ import uma_data  # noqa: E402  同じフォルダの uma_data.py（日本語の�
 # 定数
 # ---------------------------------------------------------------------------
 
-# 候補にあれば必ず「入れる」にするスキル（SKILL.md 段階2の 3）
+# 逃げのとき、候補にあれば必ず「入れる」にするスキル（SKILL.md 段階2の 3）。ほかの脚質では取らない
 FORCED_NAMES = ("危険回避", "ポジションセンス", "アオハル点火・賢", "アオハル燃焼・賢")
+FORCED_REASON = "決まり（逃げは必ず入れる）"
+FORCED_STYLES = ("逃げ", "大逃げ", "nige", "oonige")
 
 # 使わない決まりで、点数を 0 として扱うスキル（docs/assumed-status.md の 3「使わない」）。
 # umasim の1人の測り方では条件（同じ作戦が自分だけ・抽選）が満たされて点数が出るが、チャンミ・LoH では出ない前提にする。
@@ -234,12 +236,24 @@ def normalize_candidates(rows):
     for c in cands:
         if norm(c["name"]) in [norm(n) for n in FORCED_NAMES] and not c["must"]:
             c["must"] = True
-            c["must_reason"] = "決まり（必ず入れる）"
+            c["must_reason"] = FORCED_REASON
     for c, row in zip(cands, rows):
         raw = pick(row, "includes_lower")
         # 上位の必要 SP が下位を含むか: 金（レア）は含まない、◎ は含む。「下位を含む」列があればそれを使う
         c["includes_lower"] = to_bool(raw) if (raw is not None and str(raw).strip() != "") else (not c["rare"])
     check_families(cands)
+    return cands
+
+
+def limit_forced_to_nige(cands, style):
+    """逃げ以外の脚質なら、決まりで「入れる」にしたスキルを取らない扱いに直す。本人が「入れる」にした行はそのまま。脚質が分からなければ何もしない。"""
+    text = norm(style)
+    if not text or text.lower() in FORCED_STYLES:
+        return cands
+    for c in cands:
+        if c.get("must_reason") == FORCED_REASON:
+            c["must"], c["must_reason"], c["zero"] = False, "", True
+            c["score"], c["lo"], c["hi"] = 0.0, None, None
     return cands
 
 
@@ -779,6 +793,7 @@ def main(argv=None, root=None):
     parser.add_argument("--control-skill", action="append", default=[], metavar="名前",
                         help="段階1の対照のスキル（何回でも。JSON の control_skills や --base-request の control_skills でもよい）")
     parser.add_argument("--base-request", help="段階1の入力の JSON（course・uma・position_keep などを次の回の入力に引き継ぐ）")
+    parser.add_argument("--style", help="脚質（逃げ・先行・差し・追込）。省略すると --base-request の uma.style。逃げ以外では危険回避などを必ず入れる決まりを使わない")
     parser.add_argument("--prev", help="前の回の結果の JSON（--out で書いたもの）。組が変わったかを出す")
     parser.add_argument("--round", type=int, help="回の番号（既定は前の回＋1、前が無ければ 1）")
     parser.add_argument("--inherit-max", type=int, default=INHERIT_MAX, help="継承固有の上限（既定 %d）" % INHERIT_MAX)
@@ -797,6 +812,7 @@ def main(argv=None, root=None):
                 base_request = json.loads(read_text(args.base_request))
             except (OSError, ValueError) as e:
                 raise LoopError("--base-request が読めません（%s）" % e)
+        limit_forced_to_nige(cands, args.style or extra.get("style") or ((base_request or {}).get("uma") or {}).get("style"))
         control = list(args.control_skill) or list(extra.get("control_skills") or [])
         if not control and base_request:
             control = list(base_request.get("control_skills") or [])
